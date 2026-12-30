@@ -68,6 +68,9 @@
       if (!ev.target.closest("#pdfx-comment-pop") && !ev.target.closest(".pdfx-note-pin") && !ev.target.closest(".pdfx-annot-svg") && !ev.target.closest("#pdfx-ctx-menu")) {
         closeCommentPopover();
       }
+      if (!ev.target.closest("#pdfx-text-fmt-bar") && !ev.target.closest(".pdfx-tedit-box") && !ev.target.closest(".pdfx-tedit-hit") && !ev.target.closest("#pdfx-ctx-menu")) {
+        global.PdfTextEditor?.closeInlineEditor(true);
+      }
     });
   }
 
@@ -106,6 +109,12 @@
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "f") {
         if (!doc || _core().SESSION.activeSubTab !== "reader") return;
         ev.preventDefault(); toggleSearchBar(true); return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "h") {
+        if (!doc || _core().SESSION.activeSubTab !== "reader") return;
+        ev.preventDefault(); toggleSearchBar(true);
+        setTimeout(() => document.getElementById("pdfx-replace-in")?.focus(), 45);
+        return;
       }
       if ((ev.ctrlKey || ev.metaKey) && ev.key === "0") {
         if (!doc) return;
@@ -149,6 +158,7 @@
       else if (ev.key === "+" || ev.key === "=") { ev.preventDefault(); adjustZoom(0.15); }
       else if (ev.key === "-") { ev.preventDefault(); adjustZoom(-0.15); }
       else if ((ev.key === "h" || ev.key === "H") && !ev.ctrlKey) { ev.preventDefault(); setTool(_ann().TOOL_STATE.tool === "hand" ? "select" : "hand"); }
+      else if ((ev.key === "e" || ev.key === "E") && !ev.ctrlKey && !ev.metaKey) { ev.preventDefault(); setTool(_ann().TOOL_STATE.tool === "edit-text" ? "select" : "edit-text"); }
     });
 
     document.addEventListener("keyup", (ev) => {
@@ -392,6 +402,7 @@
           <div class="pdfx-rgroup">
             <button type="button" class="pdfx-tbtn${T.tool === "select" ? " active" : ""}" data-pdfx-tool="select" onclick="PdfExtensionStudio.setTool('select')" title="Select text or move annotations">🖱️</button>
             <button type="button" class="pdfx-tbtn${T.tool === "hand" ? " active" : ""}" data-pdfx-tool="hand" onclick="PdfExtensionStudio.setTool('hand')" title="Hand Pan Tool — drag to scroll (or hold Space / Middle-click anywhere!)">✋</button>
+            <button type="button" class="pdfx-tbtn${T.tool === "edit-text" ? " active" : ""}" data-pdfx-tool="edit-text" onclick="PdfExtensionStudio.setTool('edit-text')" title="Direct PDF Text Editor — click any existing text in PDF to edit font, size, color &amp; content (Shortcut: E)">✏️ Edit</button>
             <span class="pdfx-rsep"></span>
             <button type="button" class="pdfx-tbtn${T.tool === "highlight" ? " active" : ""}" data-pdfx-tool="highlight" onclick="PdfExtensionStudio.setTool('highlight')" title="Select text to highlight">🖍️ Highlight</button>
             <button type="button" class="pdfx-tbtn${T.tool === "underline" ? " active" : ""}" data-pdfx-tool="underline" onclick="PdfExtensionStudio.setTool('underline')" title="Underline text">U̲</button>
@@ -447,16 +458,21 @@
           </div>
         </div>
 
-        <!-- Expandable Full-Text Search Bar -->
+        <!-- Expandable Full-Text Search & Direct Find/Replace Bar -->
         <div id="pdfx-search-bar" class="pdfx-search-bar${S.searchBarOpen ? " open" : ""}">
-          <input type="text" id="pdfx-search-in" class="pdfx-search-in" value="${_esc(doc.searchQuery)}"
-            placeholder="Search full PDF text..." onkeydown="if(event.key==='Enter'){event.preventDefault();PdfExtensionStudio.runSearch(event.shiftKey?-1:1);}" />
-          <label style="font-size:11.6px;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="pdfx-search-case" ${doc.searchOpts.matchCase ? "checked" : ""} onchange="PdfExtensionStudio.runSearch(0)"/> Match case</label>
-          <label style="font-size:11.6px;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="pdfx-search-word" ${doc.searchOpts.wholeWord ? "checked" : ""} onchange="PdfExtensionStudio.runSearch(0)"/> Whole word</label>
-          <button type="button" class="pdfx-tbtn" onclick="PdfExtensionStudio.runSearch(0)">Search</button>
-          <span id="pdfx-search-count" class="pdfx-search-count">${doc.searchMatches.length ? `${doc.searchIdx + 1} of ${doc.searchMatches.length}` : (doc.searchQuery ? "0 matches" : "")}</span>
-          <button type="button" class="pdfx-tbtn" onclick="PdfExtensionStudio.stepSearch(-1)" ${doc.searchMatches.length ? "" : "disabled"}>▲ Prev</button>
-          <button type="button" class="pdfx-tbtn" onclick="PdfExtensionStudio.stepSearch(1)" ${doc.searchMatches.length ? "" : "disabled"}>▼ Next</button>
+          <input type="text" id="pdfx-search-in" class="pdfx-search-in" style="width:175px;min-width:120px;max-width:210px;flex:0 1 175px;" value="${_esc(doc.searchQuery)}"
+            placeholder="Find in PDF..." onkeydown="if(event.key==='Enter'){event.preventDefault();PdfExtensionStudio.runSearch(event.shiftKey?-1:1);}" />
+          <label style="font-size:11.3px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;"><input type="checkbox" id="pdfx-search-case" ${doc.searchOpts.matchCase ? "checked" : ""} onchange="PdfExtensionStudio.runSearch(0)"/> Case</label>
+          <label style="font-size:11.3px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;"><input type="checkbox" id="pdfx-search-word" ${doc.searchOpts.wholeWord ? "checked" : ""} onchange="PdfExtensionStudio.runSearch(0)"/> Word</label>
+          <button type="button" class="pdfx-tbtn" onclick="PdfExtensionStudio.runSearch(0)">Find</button>
+          <span id="pdfx-search-count" class="pdfx-search-count">${doc.searchMatches.length ? `${doc.searchIdx + 1}/${doc.searchMatches.length}` : (doc.searchQuery ? "0" : "")}</span>
+          <button type="button" class="pdfx-tbtn" onclick="PdfExtensionStudio.stepSearch(-1)" ${doc.searchMatches.length ? "" : "disabled"} title="Previous match">▲</button>
+          <button type="button" class="pdfx-tbtn" onclick="PdfExtensionStudio.stepSearch(1)" ${doc.searchMatches.length ? "" : "disabled"} title="Next match">▼</button>
+          <span class="pdfx-rsep"></span>
+          <input type="text" id="pdfx-replace-in" class="pdfx-search-in" style="width:165px;min-width:120px;max-width:200px;flex:0 1 165px;" placeholder="Replace text in PDF..."
+            onkeydown="if(event.key==='Enter'){event.preventDefault();PdfExtensionStudio.runReplaceInPdf('all');}" />
+          <button type="button" class="pdfx-tbtn" onclick="PdfExtensionStudio.runReplaceInPdf('current')" title="Replace matches on current page">🔁 Page</button>
+          <button type="button" class="pdfx-tbtn is-primary" onclick="PdfExtensionStudio.runReplaceInPdf('all')" title="Replace matching PDF text across all pages">🔁 Replace All</button>
           <button type="button" class="pdfx-tbtn" onclick="PdfExtensionStudio.toggleSearchBar(false)" style="margin-left:auto;">✕</button>
         </div>
 
@@ -584,13 +600,15 @@
       items.push(`<div class="pdfx-ctx-sep"></div>`);
     }
     if (_ctxState.annot) {
-      items.push(`<div class="pdfx-ctx-sec">Annotation (Page ${pageNum})</div>`);
-      items.push(`<button type="button" class="pdfx-ctx-item" onclick="PdfExtensionStudio.ctxAction('edit-annot')"><span>✏️ Edit Comment / Note…</span></button>`);
-      items.push(`<button type="button" class="pdfx-ctx-item is-danger" onclick="PdfExtensionStudio.ctxAction('del-annot')"><span>🗑️ Delete Annotation</span></button>`);
+      const isTe = _ctxState.annot.type === "textedit";
+      items.push(`<div class="pdfx-ctx-sec">${isTe ? "Edited PDF Text" : "Annotation"} (Page ${pageNum})</div>`);
+      items.push(`<button type="button" class="pdfx-ctx-item" onclick="PdfExtensionStudio.ctxAction('edit-annot')"><span>${isTe ? "✏️ Edit Text & Format…" : "✏️ Edit Comment / Note…"}</span></button>`);
+      items.push(`<button type="button" class="pdfx-ctx-item is-danger" onclick="PdfExtensionStudio.ctxAction('del-annot')"><span>${isTe ? "↺ Restore Original PDF Text" : "🗑️ Delete Annotation"}</span></button>`);
       items.push(`<div class="pdfx-ctx-sep"></div>`);
     }
 
     items.push(`<div class="pdfx-ctx-sec">Page ${pageNum} Quick Actions</div>`);
+    items.push(`<button type="button" class="pdfx-ctx-item" onclick="PdfExtensionStudio.ctxAction('edit-pdf-text')"><span>✏️ Edit Existing PDF Text Here</span><span class="pdfx-ctx-kbd">E</span></button>`);
     items.push(`<button type="button" class="pdfx-ctx-item" onclick="PdfExtensionStudio.ctxAction('add-note')"><span>📌 Add Comment Here</span></button>`);
     items.push(`<button type="button" class="pdfx-ctx-item" onclick="PdfExtensionStudio.ctxAction('add-text')"><span>T Insert Text Box Here</span></button>`);
     items.push(`<button type="button" class="pdfx-ctx-item" onclick="PdfExtensionStudio.ctxAction('add-stamp')"><span>🏷️ Place Stamp Here</span></button>`);
@@ -643,9 +661,12 @@
       const inp = document.getElementById("pdfx-search-in");
       if (inp) { inp.value = selectedText.slice(0, 80); runSearch(0); }
     } else if (act === "edit-annot" && annot) {
-      openCommentPopover(doc, pageNum, annot, menuRect.left, menuRect.top);
+      if (annot.type === "textedit" && global.PdfTextEditor) global.PdfTextEditor.openInlineEditor(doc, pageNum, annot);
+      else openCommentPopover(doc, pageNum, annot, menuRect.left, menuRect.top);
     } else if (act === "del-annot" && annot) {
       _ann().deleteAnnotation(doc, pageNum, annot.id);
+    } else if (act === "edit-pdf-text") {
+      if (global.PdfTextEditor) await global.PdfTextEditor.editNearestTextAt(doc, pageNum, nx, ny);
     } else if (act === "add-note") {
       const created = _ann().addAnnotation(doc, pageNum, { type: "note", x: nx, y: ny, color: "#f59e0b", comment: "" });
       if (created) openCommentPopover(doc, pageNum, created, menuRect.left, menuRect.top);
@@ -1509,6 +1530,7 @@
 
   function setTool(t) {
     const prev = _ann().TOOL_STATE.tool;
+    if (prev === "edit-text" && t !== "edit-text") global.PdfTextEditor?.closeInlineEditor(true);
     _ann().TOOL_STATE.tool = t;
     document.querySelectorAll(".pdfx-dd-menu.open").forEach(m => m.classList.remove("open"));
     if (t === "signature" && !_ann().loadSignatures().length) openSignatureModal();
@@ -1521,13 +1543,27 @@
     // Instant zero-flash in-place tool switch!
     document.querySelectorAll(".pdfx-abar [data-pdfx-tool]").forEach(b => b.classList.toggle("active", b.dataset.pdfxTool === t));
     const st = document.getElementById("pdfx-primary-stage");
-    if (st) st.classList.toggle("is-panning-ready", t === "hand");
+    if (st) {
+      st.classList.toggle("is-panning-ready", t === "hand");
+      st.classList.toggle("is-edit-text-mode", t === "edit-text");
+    }
     const doc = _core().getActiveDoc();
     if (doc) {
       document.querySelectorAll("#pdfx-primary-stage .pdfx-page-wrap").forEach(f => {
-        _ann().renderPageOverlay(doc, Number(f.dataset.page), f);
+        const p = Number(f.dataset.page);
+        if (Number.isInteger(p) && p >= 1 && p <= doc.pageCount) _ann().renderPageOverlay(doc, p, f);
       });
     }
+    if (t === "edit-text") _toast("✏️ Direct Text Editor active — click any text line in the PDF to edit font, size, color & content", "info");
+  }
+
+  async function runReplaceInPdf(scope = "all") {
+    const doc = _core().getActiveDoc();
+    if (!doc || !global.PdfTextEditor) return;
+    const findVal = document.getElementById("pdfx-search-in")?.value || "";
+    const repVal = document.getElementById("pdfx-replace-in")?.value ?? "";
+    const matchCase = Boolean(document.getElementById("pdfx-search-case")?.checked);
+    return global.PdfTextEditor.runFindAndReplace(doc, findVal, repVal, { matchCase, scope });
   }
 
   function onAnnotationsUpdated(pageNum = null) {
@@ -1535,7 +1571,7 @@
     if (!doc) return;
     document.querySelectorAll("#pdfx-primary-stage .pdfx-page-wrap").forEach(f => {
       const p = Number(f.dataset.page);
-      if (pageNum === null || p === pageNum) _ann().renderPageOverlay(doc, p, f);
+      if (Number.isInteger(p) && p >= 1 && p <= doc.pageCount && (pageNum === null || p === pageNum)) _ann().renderPageOverlay(doc, p, f);
     });
     if (_core().SESSION.sidebarTab === "notes") {
       if (document.getElementById("pdfx-notes-list")) filterNotesList(document.getElementById("pdfx-notes-filter")?.value || "");
@@ -1593,6 +1629,7 @@
     toggleSearchBar,
     runSearch,
     stepSearch,
+    runReplaceInPdf,
     setTool,
     setHighlightColor: (hex) => { _ann().TOOL_STATE.color = hex; renderAll(); },
     setStrokeColor: (hex) => { _ann().TOOL_STATE.strokeColor = hex; },

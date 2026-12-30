@@ -463,6 +463,146 @@
             }
           };
           overlay.appendChild(pin);
+        } else if (a.type === "textedit") {
+          const pageScale = Number(frameEl.dataset.scale) || doc.zoom || 1;
+          const te = global.PdfTextEditor;
+          if (a.origRect && !a.transparentBg) {
+            const mask = document.createElement("div");
+            mask.className = "pdfx-tedit-mask";
+            mask.style.left = `${(a.origRect.x * 100).toFixed(3)}%`;
+            mask.style.top = `${(a.origRect.y * 100).toFixed(3)}%`;
+            mask.style.width = `${(a.origRect.w * 100).toFixed(3)}%`;
+            mask.style.height = `${(a.origRect.h * 100).toFixed(3)}%`;
+            mask.style.background = a.bgColor || "#ffffff";
+            overlay.appendChild(mask);
+          }
+
+          const isEditing = te && te.isEditingAnnot(a.id);
+          const box = document.createElement("div");
+          box.className = `pdfx-annot-item pdfx-tedit-box${isSel ? " is-selected" : ""}${isEditing ? " is-editing" : ""}${a.erased ? " is-erased" : ""}`;
+          box.dataset.annotId = a.id;
+          box.style.left = `${(a.x * 100).toFixed(3)}%`;
+          box.style.top = `${(a.y * 100).toFixed(3)}%`;
+          box.style.width = `${(Math.max(a.w || 0.1, 0.04) * 100).toFixed(3)}%`;
+          box.style.minHeight = `${(Math.max(a.h || 0.02, 0.016) * 100).toFixed(3)}%`;
+          box.style.fontFamily = te ? te.cssFontStack(a.fontFamily) : "Helvetica, Arial, sans-serif";
+          box.style.fontSize = `${((Number(a.fontSizePt) || 11) * pageScale).toFixed(2)}px`;
+          box.style.fontWeight = a.bold ? "700" : "400";
+          box.style.fontStyle = a.italic ? "italic" : "normal";
+          box.style.textDecoration = a.underline ? "underline" : "none";
+          box.style.textAlign = a.align || "left";
+          box.style.lineHeight = String(a.lineHeight || 1.2);
+          box.style.color = a.color || "#111827";
+          box.style.background = a.transparentBg ? "transparent" : (a.bgColor || "#ffffff");
+
+          if (isEditing) {
+            const ta = document.createElement("textarea");
+            ta.className = "pdfx-tedit-live-ta";
+            ta.dataset.annotId = a.id;
+            ta.value = a.text || "";
+            ta.rows = Math.max(1, (a.text || "").split("\n").length);
+            ta.style.fontFamily = "inherit";
+            ta.style.fontSize = "inherit";
+            ta.style.fontWeight = "inherit";
+            ta.style.fontStyle = "inherit";
+            ta.style.textDecoration = "inherit";
+            ta.style.textAlign = "inherit";
+            ta.style.lineHeight = "inherit";
+            ta.style.color = "inherit";
+            ta.onkeydown = (ev) => {
+              if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+                ev.preventDefault();
+                te.closeInlineEditor(true);
+              } else if (ev.key === "Escape") {
+                ev.preventDefault();
+                te.closeInlineEditor(true);
+              }
+            };
+            ta.oninput = () => {
+              if (te && te.autoFitLiveBox) te.autoFitLiveBox(a, frameEl, ta.value, box);
+              ta.style.height = "auto";
+              ta.style.height = `${ta.scrollHeight}px`;
+            };
+            box.appendChild(ta);
+          } else {
+            box.textContent = a.erased ? "" : (a.text || "");
+            box.title = a.erased
+              ? "Erased original text (double-click to edit or restore)"
+              : "Edited PDF text — double-click to edit, drag to move";
+            box.ondblclick = (ev) => {
+              ev.stopPropagation();
+              if (te) te.openInlineEditor(doc, pageNum, a, frameEl);
+            };
+            box.oncontextmenu = (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (global.PdfExtensionStudio?.openContextMenu) {
+                global.PdfExtensionStudio.openContextMenu(ev, pageNum, { annot: a, nx: a.x, ny: a.y });
+              }
+            };
+            box.onpointerdown = (ev) => {
+              if (ev.target.classList.contains("pdfx-del-badge") || ev.target.classList.contains("pdfx-resize-handle")) return;
+              ev.stopPropagation();
+              if (TOOL_STATE.tool === "eraser") { deleteAnnotation(doc, pageNum, a.id); return; }
+              if (TOOL_STATE.tool === "edit-text" && ev.detail === 1 && TOOL_STATE.selectedAnnotId === a.id) {
+                if (te) te.openInlineEditor(doc, pageNum, a, frameEl);
+                return;
+              }
+              TOOL_STATE.selectedAnnotId = a.id;
+              TOOL_STATE.selectedPage = pageNum;
+              const startX = ev.clientX, startY = ev.clientY;
+              const origX = a.x, origY = a.y;
+              let moved = false;
+              const onMv = (m) => {
+                const dx = (m.clientX - startX) / cssW;
+                const dy = (m.clientY - startY) / cssH;
+                if (Math.abs(dx) > 0.002 || Math.abs(dy) > 0.002) moved = true;
+                a.x = Math.max(0, Math.min(0.95, origX + dx));
+                a.y = Math.max(0, Math.min(0.96, origY + dy));
+                box.style.left = `${(a.x * 100).toFixed(3)}%`;
+                box.style.top = `${(a.y * 100).toFixed(3)}%`;
+              };
+              const onUp = () => {
+                window.removeEventListener("pointermove", onMv);
+                window.removeEventListener("pointerup", onUp);
+                if (moved) _notifyChanged(pageNum);
+                else renderPageOverlay(doc, pageNum, frameEl, opts);
+              };
+              window.addEventListener("pointermove", onMv);
+              window.addEventListener("pointerup", onUp);
+            };
+            if (isSel) {
+              const del = document.createElement("button");
+              del.type = "button"; del.className = "pdfx-del-badge"; del.textContent = "×";
+              del.title = "Restore original PDF text";
+              del.onclick = (ev) => { ev.stopPropagation(); deleteAnnotation(doc, pageNum, a.id); };
+              box.appendChild(del);
+
+              const rh = document.createElement("div");
+              rh.className = "pdfx-resize-handle";
+              rh.title = "Drag to resize text box width";
+              rh.onpointerdown = (ev) => {
+                ev.stopPropagation();
+                const sx = ev.clientX, sy = ev.clientY;
+                const ow = a.w || 0.25, oh = a.h || 0.03;
+                const onMv = (m) => {
+                  a.w = Math.max(0.05, Math.min(0.95, ow + (m.clientX - sx) / cssW));
+                  a.h = Math.max(0.015, Math.min(0.6, oh + (m.clientY - sy) / cssH));
+                  box.style.width = `${(a.w * 100).toFixed(3)}%`;
+                  box.style.minHeight = `${(a.h * 100).toFixed(3)}%`;
+                };
+                const onUp = () => {
+                  window.removeEventListener("pointermove", onMv);
+                  window.removeEventListener("pointerup", onUp);
+                  _notifyChanged(pageNum);
+                };
+                window.addEventListener("pointermove", onMv);
+                window.addEventListener("pointerup", onUp);
+              };
+              box.appendChild(rh);
+            }
+          }
+          overlay.appendChild(box);
         } else if (a.type === "textbox" || a.type === "stamp" || a.type === "signature") {
           const box = document.createElement("div");
           box.className = `pdfx-annot-item ${a.type === "textbox" ? "pdfx-textbox-item" : a.type === "stamp" ? "pdfx-stamp-item" : "pdfx-sig-item"}${isSel ? " is-selected" : ""}`;
@@ -563,6 +703,9 @@
     // Bind drawing / placing / erasing pointer events on overlay
     if (!opts.readOnly) {
       _bindOverlayPointerEvents(doc, pageNum, frameEl, overlay, svg, cssW, cssH);
+      if (global.PdfTextEditor && typeof global.PdfTextEditor.renderEditTargetsOnFrame === "function") {
+        global.PdfTextEditor.renderEditTargetsOnFrame(doc, pageNum, frameEl);
+      }
     }
   }
 
@@ -844,6 +987,51 @@
           ctx.lineTo(a.x2 * W - hl * Math.cos(ang + 0.4), a.y2 * H - hl * Math.sin(ang + 0.4));
           ctx.closePath(); ctx.fill();
         }
+      } else if (a.type === "textedit") {
+        const te = global.PdfTextEditor;
+        if (a.origRect && !a.transparentBg) {
+          ctx.fillStyle = a.bgColor || "#ffffff";
+          ctx.fillRect(a.origRect.x * W - 2, a.origRect.y * H - 2, a.origRect.w * W + 4, a.origRect.h * H + 4);
+        }
+        if (!a.erased && a.text) {
+          if (!a.transparentBg) {
+            ctx.fillStyle = a.bgColor || "#ffffff";
+            ctx.fillRect(a.x * W - 1, a.y * H - 1, (a.w || 0.25) * W + 2, (a.h || 0.025) * H + 2);
+          }
+          const fontPx = (Number(a.fontSizePt) || 11) * scale;
+          const lhPx = fontPx * (Number(a.lineHeight) || 1.2);
+          const stack = te ? te.cssFontStack(a.fontFamily) : "Helvetica, Arial, sans-serif";
+          ctx.font = `${a.italic ? "italic " : ""}${a.bold ? "700 " : "400 "}${fontPx}px ${stack}`;
+          ctx.fillStyle = a.color || "#111827";
+          ctx.textBaseline = "alphabetic";
+          const maxW = Math.max(24, (a.w || 0.25) * W);
+          const align = a.align || "left";
+          let cy = a.y * H + fontPx * 0.92;
+          for (const para of String(a.text).split(/\r?\n/)) {
+            const words = para.split(" ");
+            let line = "";
+            const outLines = [];
+            for (const w of words) {
+              const test = line ? `${line} ${w}` : w;
+              if (line && ctx.measureText(test).width > maxW) { outLines.push(line); line = w; }
+              else line = test;
+            }
+            if (line) outLines.push(line);
+            for (const ln of outLines) {
+              const tw = ctx.measureText(ln).width;
+              let cx = a.x * W;
+              if (align === "center") cx = a.x * W + Math.max(0, (maxW - tw) / 2);
+              else if (align === "right") cx = a.x * W + Math.max(0, maxW - tw);
+              ctx.fillText(ln, cx, cy);
+              if (a.underline && ln.trim()) {
+                ctx.strokeStyle = a.color || "#111827";
+                ctx.lineWidth = Math.max(1.2, fontPx * 0.07);
+                ctx.beginPath(); ctx.moveTo(cx, cy + fontPx * 0.14); ctx.lineTo(cx + tw, cy + fontPx * 0.14); ctx.stroke();
+              }
+              cy += lhPx;
+            }
+          }
+        }
       } else if (a.type === "textbox") {
         ctx.fillStyle = "rgba(255,253,249,0.92)";
         ctx.fillRect(a.x * W, a.y * H, (a.w || 0.25) * W, (a.h || 0.05) * H);
@@ -908,6 +1096,28 @@
     const libDoc = await PDFDocument.load(doc.bytes.slice(), { ignoreEncryption: true });
     const fontReg = await libDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await libDoc.embedFont(StandardFonts.HelveticaBold);
+    const stdFontCache = { Helvetica_0_0: fontReg, Helvetica_1_0: fontBold };
+    const getStdFont = async (family, bold, italic) => {
+      const famKey = /courier|mono/i.test(family || "") ? "Courier" : /times|georgia|cambria|serif/i.test(family || "") ? "Times" : "Helvetica";
+      const k = `${famKey}_${bold ? 1 : 0}_${italic ? 1 : 0}`;
+      if (stdFontCache[k]) return stdFontCache[k];
+      const map = {
+        Helvetica_0_0: StandardFonts.Helvetica,
+        Helvetica_1_0: StandardFonts.HelveticaBold,
+        Helvetica_0_1: StandardFonts.HelveticaOblique,
+        Helvetica_1_1: StandardFonts.HelveticaBoldOblique,
+        Times_0_0: StandardFonts.TimesRoman,
+        Times_1_0: StandardFonts.TimesRomanBold,
+        Times_0_1: StandardFonts.TimesRomanItalic,
+        Times_1_1: StandardFonts.TimesRomanBoldItalic,
+        Courier_0_0: StandardFonts.Courier,
+        Courier_1_0: StandardFonts.CourierBold,
+        Courier_0_1: StandardFonts.CourierOblique,
+        Courier_1_1: StandardFonts.CourierBoldOblique
+      };
+      stdFontCache[k] = await libDoc.embedFont(map[k] || StandardFonts.Helvetica);
+      return stdFontCache[k];
+    };
 
     // 1) Sync live AcroForm field values back into pdf-lib form
     try {
@@ -991,6 +1201,70 @@
             thickness: Math.max(1.2, (a.strokeWidth || 2) * 0.75),
             color: rgb(c.r, c.g, c.b)
           });
+        } else if (a.type === "textedit") {
+          const te = global.PdfTextEditor;
+          const bg = _hexToRgbNorm(a.bgColor || "#ffffff");
+          const pad = 1.6;
+          if (a.origRect && !a.transparentBg) {
+            page.drawRectangle({
+              x: Math.max(0, a.origRect.x * W - pad),
+              y: Math.max(0, H - (a.origRect.y + a.origRect.h) * H - pad),
+              width: a.origRect.w * W + pad * 2,
+              height: a.origRect.h * H + pad * 2,
+              color: rgb(bg.r, bg.g, bg.b)
+            });
+          }
+          if (!a.erased && a.text) {
+            const boxW = Math.max(24, (a.w || 0.25) * W);
+            const fontPt = Number(a.fontSizePt) || 11;
+            const lhPt = fontPt * (Number(a.lineHeight) || 1.2);
+            if (!a.transparentBg) {
+              page.drawRectangle({
+                x: Math.max(0, a.x * W - 1),
+                y: Math.max(0, H - (a.y + (a.h || 0.025)) * H - 1),
+                width: boxW + 2,
+                height: Math.max(fontPt * 1.2, (a.h || 0.025) * H) + 2,
+                color: rgb(bg.r, bg.g, bg.b)
+              });
+            }
+            const winAnsiOk = !te || te.isWinAnsiSafe(a.text);
+            if (winAnsiOk) {
+              const fnt = await getStdFont(a.fontFamily, a.bold, a.italic);
+              const align = a.align || "left";
+              let curY = H - a.y * H - fontPt * 0.92;
+              for (const para of String(a.text).split(/\r?\n/)) {
+                const words = para.split(" ");
+                let line = "";
+                const outLines = [];
+                for (const w of words) {
+                  const test = line ? `${line} ${w}` : w;
+                  if (line && fnt.widthOfTextAtSize(test, fontPt) > boxW) { outLines.push(line); line = w; }
+                  else line = test;
+                }
+                if (line) outLines.push(line);
+                for (const ln of outLines) {
+                  const tw = fnt.widthOfTextAtSize(ln, fontPt);
+                  let curX = a.x * W;
+                  if (align === "center") curX = a.x * W + Math.max(0, (boxW - tw) / 2);
+                  else if (align === "right") curX = a.x * W + Math.max(0, boxW - tw);
+                  page.drawText(ln, { x: curX, y: curY, size: fontPt, font: fnt, color: rgb(c.r, c.g, c.b) });
+                  if (a.underline && ln.trim()) {
+                    page.drawLine({
+                      start: { x: curX, y: curY - fontPt * 0.14 },
+                      end: { x: curX + tw, y: curY - fontPt * 0.14 },
+                      thickness: Math.max(0.6, fontPt * 0.06),
+                      color: rgb(c.r, c.g, c.b)
+                    });
+                  }
+                  curY -= lhPt;
+                }
+              }
+            } else {
+              const u = te.renderUnicodeTextBlockPng(a, W, H);
+              const img = await libDoc.embedPng(u.pngBytes);
+              page.drawImage(img, { x: a.x * W, y: H - a.y * H - u.ptH, width: u.ptW, height: u.ptH });
+            }
+          }
         } else if (a.type === "textbox") {
           page.drawText(String(a.text || ""), {
             x: a.x * W + 4, y: H - a.y * H - (a.fontSize || 12),

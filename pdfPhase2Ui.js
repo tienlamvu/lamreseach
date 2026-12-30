@@ -150,16 +150,16 @@ $$H_R(\\mathbf{k}) = \\alpha_R (\\boldsymbol{\\sigma} \\times \\mathbf{k}) \\cdo
       st.innerHTML = `
         <div class="pdfx-tool-hd">
           <div>
-            <div class="pdfx-tool-title">📘 PDF → Microsoft Word (.docx — Genuine OOXML)</div>
-            <div class="pdfx-tool-sub">Active PDF: <strong>${_esc(doc.name)}</strong> (${doc.pageCount} pages). Reconstructs multi-column reading order, headings, de-hyphenated paragraphs, native Word tables &amp; figures.</div>
+            <div class="pdfx-tool-title">📘 PDF → Microsoft Word (.docx — High-Fidelity Template &amp; Format)</div>
+            <div class="pdfx-tool-sub">Active PDF: <strong>${_esc(doc.name)}</strong> (${doc.pageCount} pages). Preserves real page dimensions, margins, fonts, inline bold/italic/super/sub &amp; colors, alignment, shaded boxes, headers/footers, native Word 2-column sections, proportional tables &amp; exact-position figures.</div>
           </div>
           <button type="button" id="pdfx-run-docx-btn" class="pdfx-tbtn is-primary" onclick="PdfPhase2Ui.runActivePdfToDocx()">📘 Convert &amp; Download .docx</button>
         </div>
         <div class="pdfx-form-grid">
           <label class="pdfx-field"><span>Conversion Mode</span>
             <select id="pdfx-docx-mode">
-              <option value="flow" selected>Mode A — Editable Flow Reconstruction (Multi-Column + Tables + Figures)</option>
-              <option value="visual">Mode B — Exact Visual Layout Preservation (High-DPI Page Frames)</option>
+              <option value="flow" selected>Mode A — Exact Template &amp; Format Fidelity (Editable · Recommended)</option>
+              <option value="visual">Mode B — 100% Pixel-Identical Page Frames (Exact Visual Lock)</option>
               <option value="ocr">Mode C — Scanned PDF Auto-OCR → Editable .docx</option>
             </select>
           </label>
@@ -169,6 +169,13 @@ $$H_R(\\mathbf{k}) = \\alpha_R (\\boldsymbol{\\sigma} \\times \\mathbf{k}) \\cdo
               <input type="text" id="pdfx-docx-range" placeholder="All pages (1-${doc.pageCount})" />
             </div>
           </label>
+        </div>
+        <div class="pdfx-check-grid">
+          <label class="pdfx-check-pill"><input type="checkbox" id="pdfx-docx-cols" checked /> Preserve Multi-Column Sections (Word 2-Col)</label>
+          <label class="pdfx-check-pill"><input type="checkbox" id="pdfx-docx-boxes" checked /> Preserve Colors, Shaded Boxes &amp; Divider Rules</label>
+          <label class="pdfx-check-pill"><input type="checkbox" id="pdfx-docx-hf" checked /> Preserve Running Headers &amp; Footers</label>
+          <label class="pdfx-check-pill"><input type="checkbox" id="pdfx-docx-figs" checked /> Embed Figures at Exact Positions</label>
+          <label class="pdfx-check-pill"><input type="checkbox" id="pdfx-docx-margins" checked /> Exact PDF Page Size &amp; Margins</label>
         </div>
       `;
     } else if (C.pdfTarget === "xlsx") {
@@ -631,8 +638,18 @@ $$H_R(\\mathbf{k}) = \\alpha_R (\\boldsymbol{\\sigma} \\times \\mathbf{k}) \\cdo
       const mode = document.getElementById("pdfx-docx-mode")?.value || "flow";
       const dpi = Number(document.getElementById("pdfx-docx-dpi")?.value) || 250;
       const pages = _getPagesFromRange("pdfx-docx-range", doc);
-      _toast("⏳ Generating genuine Word (.docx) file...", "info");
-      const res = await _conv().convertPdfToDocx(doc.pdfDoc, doc.name, { mode, dpi, pages });
+      const opts = {
+        mode,
+        dpi,
+        pages,
+        preserveColumns: document.getElementById("pdfx-docx-cols")?.checked !== false,
+        preserveBoxes: document.getElementById("pdfx-docx-boxes")?.checked !== false,
+        preserveHeadersFooters: document.getElementById("pdfx-docx-hf")?.checked !== false,
+        includeFigures: document.getElementById("pdfx-docx-figs")?.checked !== false,
+        preserveMargins: document.getElementById("pdfx-docx-margins")?.checked !== false
+      };
+      _toast("⏳ Generating high-fidelity Word (.docx) document...", "info");
+      const res = await _conv().convertPdfToDocx(doc.pdfDoc, doc.name, opts);
       _core().downloadBlob(res.blob, res.filename);
       _toast(`✓ Downloaded ${res.filename} (${_core().formatBytes(res.blob.size)})`, "success");
     },
