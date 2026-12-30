@@ -12,91 +12,120 @@
   const AUDIT_LOG_LS_KEY = "matsci_admin_audit_log_v1";
   const DEFAULT_STORAGE_QUOTA_KB = 512;
 
-  // ---------- 1. Granular Per-Module Permissions Schema ----------
+  // ---------- 1. Granular Per-Module Permissions Schema (20 Independent Controls) ----------
   const PERMISSION_GROUPS = [
     {
-      groupId: "computation",
-      label: "Computation Tools",
+      groupId: "core",
+      label: "Public & Core Pages",
+      icon: "🏛️",
+      items: [
+        { key: "public_dashboard", label: "Dashboard Overview", menuPath: "Dashboard", type: "bool", desc: "Research workspace home overview, live metrics & quick-launch cards" },
+        { key: "public_news", label: "News & Articles (Read)", menuPath: "News & Schedule → News & Articles", type: "bool", desc: "Read scientific discoveries, lab highlights & Lam's Blog articles" },
+        { key: "public_cv", label: "Academic CV", menuPath: "Academic CV", type: "bool", desc: "View public curriculum vitae, publications & academic credentials" }
+      ]
+    },
+    {
+      groupId: "castep",
+      label: "Computation — CASTEP & Structures",
+      icon: "🧪",
+      items: [
+        { key: "computation_structures", label: "Crystal Structures (3D CIF / POSCAR)", menuPath: "Computation → Crystal Structures", type: "bool", desc: "Inspect 3D crystal structures, symmetry & strain structure builder" },
+        { key: "computation_castan", label: "CastAn (CASTEP Analysis)", menuPath: "Computation → CASTEP → CastAn", type: "bool", desc: "CASTEP electronic bands, PDOS, phonons, optical spectra & 3D charge density" },
+        { key: "computation_postdata", label: "Field / Param Post-Processing", menuPath: "Computation → CASTEP → Post-Processing", type: "bool", desc: "E-field sweeps, strain sweeps, Rashba, Berry curvature, CI-NEB & polarization" },
+        { key: "computation_xrd", label: "Powder XRD Simulator", menuPath: "Computation → CASTEP → X-ray diffraction", type: "bool", desc: "Simulate & export powder XRD / SAED diffraction patterns & peak indexing" },
+        { key: "computation_mae", label: "Magnetic Anisotropy Energy (MAE)", menuPath: "Computation → CASTEP → MAE", type: "bool", desc: "Polar & azimuthal MAE curves, VCMA E-field sweeps & Bruno SOC analysis" }
+      ]
+    },
+    {
+      groupId: "vasp_tb",
+      label: "Computation — VASP & Tight-Binding",
       icon: "⚛️",
       items: [
-        { key: "computation_xrd", label: "Powder XRD Simulator", type: "bool", desc: "Simulate & export XRD / SAED diffraction patterns" },
-        { key: "computation_castan", label: "CastAn & Post-Data Analysis", type: "bool", desc: "CASTEP bands, DOS, optics, Rashba, Berry, strain & polarization" },
-        { key: "computation_vaspan", label: "VaspAn (VASP DFT Suite)", type: "bool", desc: "VASP 3D structure engineer, 4-file Input Studio & post-processing" },
-        { key: "computation_tb", label: "Tight-Binding (LCAO & Topology)", type: "bool", desc: "Slater–Koster & LCAO Bloch Hamiltonian solver, spin-valley fat-bands, BZ dispersion & DOS" },
-        { key: "computation_structures", label: "CIF / 3D Structure Library", type: "bool", desc: "Inspect, strain-build & store crystal structures" }
+        { key: "computation_vaspan", label: "VaspAn (VASP DFT Suite)", menuPath: "Computation → VASP → VaspAn", type: "bool", desc: "VASP 3D structure engineer, 4-file Input Studio, Terminal & post-processing" },
+        { key: "computation_tb", label: "Tight-Binding Studio (LCAO & SK)", menuPath: "Computation → Tight-Binding", type: "bool", desc: "Slater–Koster & LCAO Bloch Hamiltonian solver, spin-valley, topology & DFT fitting" }
       ]
     },
     {
       groupId: "theory",
       label: "Theory & Tools",
-      icon: "🔬",
+      icon: "🎓",
       items: [
-        { key: "public_dft_theory", label: "DFT Theory Lectures", type: "bool", desc: "Read first-principles DFT lectures & curriculum" },
-        { key: "theory_periodic", label: "Periodic Table & Scientific Calculator", type: "bool", desc: "118-element reference, DFT unit & stoichiometry calculators" },
-        { key: "theory_scholar", label: "Scholar Search Engine", type: "bool", desc: "Live literature discovery via OpenAlex, Crossref & arXiv" }
+        { key: "public_dft_theory", label: "DFT Theory Lectures", menuPath: "Theory & Tools → DFT Theory", type: "bool", desc: "Interactive first-principles DFT lectures, derivations & training quizzes" },
+        { key: "theory_periodic", label: "Periodic Table & Scientific Calculator", menuPath: "Theory & Tools → Periodic Table & Calc", type: "bool", desc: "118-element scientific reference, DFT unit & stoichiometry calculators" }
       ]
     },
     {
       groupId: "writing",
       label: "Research & Writing",
-      icon: "✍️",
+      icon: "📚",
       items: [
-        { key: "public_literature", label: "References Library", type: "bool", desc: "Browse & organize DOI literature and citation collections" },
-        { key: "writing_suite", label: "Journal Finder, Plagiarism & Compare 2 Files", type: "bool", desc: "AI Journal Matcher, originality audit & manuscript diff" },
+        { key: "theory_scholar", label: "Scholar Search Engine", menuPath: "Research & Writing → Scholar Search", type: "bool", desc: "Live literature discovery via OpenAlex, Crossref & arXiv" },
+        { key: "public_literature", label: "References Library", menuPath: "Research & Writing → References", type: "bool", desc: "Browse & organize DOI literature, citation collections & Mendeley sync" },
+        { key: "writing_suite", label: "Journal Finder, Plagiarism & Diff", menuPath: "Research & Writing → Journal & Plagiarism", type: "bool", desc: "AI Journal Matcher, originality checker & side-by-side manuscript diff" },
+        {
+          key: "reports_quizzes",
+          label: "Weekly Reports & Quizzes",
+          menuPath: "Research & Writing → Weekly Report",
+          type: "enum",
+          options: [
+            { value: "none", label: "None (Locked)" },
+            { value: "own", label: "Submit Own" },
+            { value: "review_group", label: "Review Group" },
+            { value: "assign_tasks", label: "Review & Assign" }
+          ],
+          desc: "Access PPTX Weekly Reports studio, submit reports, review mentees or assign tasks"
+        }
+      ]
+    },
+    {
+      groupId: "collab_gov",
+      label: "Editorial, Schedule & Governance",
+      icon: "🛡️",
+      items: [
         {
           key: "editorial_desk",
-          label: "Editorial Desk / Lam's Blog",
+          label: "Editorial Desk / Blog Authoring",
+          menuPath: "News & Articles → Editorial Desk",
           type: "enum",
           options: [
             { value: "none", label: "None" },
             { value: "draft", label: "Draft Only" },
             { value: "publish", label: "Full Publish" }
           ],
-          desc: "Access to News / Editorial Desk writing and publishing"
-        }
-      ]
-    },
-    {
-      groupId: "collab",
-      label: "Calendar, Weekly Reports & Quizzes",
-      icon: "📅",
-      items: [
+          desc: "Submit draft articles or publish directly to News & Articles"
+        },
         {
           key: "calendar_sync",
-          label: "Research Calendar & Sync",
+          label: "Research Calendar & Google Sync",
+          menuPath: "News & Schedule → Calendar",
           type: "enum",
           options: [
-            { value: "none", label: "None" },
+            { value: "none", label: "None (Locked)" },
             { value: "read", label: "Read Only" },
             { value: "write", label: "Read & Write" }
           ],
-          desc: "Personal & shared lab calendar schedule access"
+          desc: "Personal & shared lab calendar schedule + two-way Google Calendar sync"
         },
-        {
-          key: "reports_quizzes",
-          label: "Weekly Reports & DFT Quizzes",
-          type: "enum",
-          options: [
-            { value: "own", label: "Submit Own" },
-            { value: "review_group", label: "Review Group" },
-            { value: "assign_tasks", label: "Review & Assign Tasks" }
-          ],
-          desc: "Submit weekly reports/quizzes, review mentees, or dispatch tasks"
-        }
-      ]
-    },
-    {
-      groupId: "data",
-      label: "Data Governance & Export Rights",
-      icon: "🛡️",
-      items: [
-        { key: "data_export", label: "Allow Export (CSV / JSON / CIF / PPTX)", type: "bool", desc: "Download personal datasets, figures & reports" },
-        { key: "data_global_sync", label: "Allow Global data.json Sync", type: "bool", desc: "Push platform-wide master data.json updates to GitHub" }
+        { key: "data_export", label: "Allow Export (CSV / JSON / CIF / PPTX)", menuPath: "Global Export Controls", type: "bool", desc: "Download datasets, high-DPI figures, CIF/POSCAR structures & PPTX decks" },
+        { key: "data_global_sync", label: "Allow Global data.json Sync", menuPath: "Admin Cloud Sync", type: "bool", desc: "Push platform-wide master data.json updates to GitHub Cloud" }
       ]
     }
   ];
 
   const ALL_PERMISSION_KEYS = PERMISSION_GROUPS.flatMap(g => g.items.map(i => i.key));
+
+  // Backward-compatibility hydration: legacy data.json roles/policies that only stored
+  // `computation_castan` seamlessly populate `computation_postdata` & `computation_mae`
+  // until Admin configures them independently.
+  function hydrateGranularPermissions(rawPerms) {
+    if (!rawPerms || typeof rawPerms !== "object") return {};
+    const out = { ...rawPerms };
+    if (out.computation_castan !== undefined) {
+      if (out.computation_postdata === undefined) out.computation_postdata = Boolean(out.computation_castan);
+      if (out.computation_mae === undefined) out.computation_mae = Boolean(out.computation_castan);
+    }
+    return out;
+  }
 
   // ---------- 2. 8 Built-In Academic Lab Role Presets ----------
   const BUILTIN_ROLES = {
@@ -111,13 +140,18 @@
       description: "Full platform governance, user/group administration, data.json sync, audit logs, and system configuration.",
       defaultQuotaKB: 4096,
       permissions: {
+        public_dashboard: true,
+        public_news: true,
+        public_cv: true,
         public_dft_theory: true,
         public_literature: true,
-        computation_xrd: true,
+        computation_structures: true,
         computation_castan: true,
+        computation_postdata: true,
+        computation_xrd: true,
+        computation_mae: true,
         computation_vaspan: true,
         computation_tb: true,
-        computation_structures: true,
         theory_periodic: true,
         theory_scholar: true,
         writing_suite: true,
@@ -139,13 +173,18 @@
       description: "Full visibility across assigned groups & advisees: report review, CIF/paper inspection, task & quiz assignment, reminder dispatch.",
       defaultQuotaKB: 2048,
       permissions: {
+        public_dashboard: true,
+        public_news: true,
+        public_cv: true,
         public_dft_theory: true,
         public_literature: true,
-        computation_xrd: true,
+        computation_structures: true,
         computation_castan: true,
+        computation_postdata: true,
+        computation_xrd: true,
+        computation_mae: true,
         computation_vaspan: true,
         computation_tb: true,
-        computation_structures: true,
         theory_periodic: true,
         theory_scholar: true,
         writing_suite: true,
@@ -167,13 +206,18 @@
       description: "Full computational & writing suite, Editorial Desk draft/review rights, and mentoring access for assigned PhD/M.S./Undergrad members.",
       defaultQuotaKB: 1024,
       permissions: {
+        public_dashboard: true,
+        public_news: true,
+        public_cv: true,
         public_dft_theory: true,
         public_literature: true,
-        computation_xrd: true,
+        computation_structures: true,
         computation_castan: true,
+        computation_postdata: true,
+        computation_xrd: true,
+        computation_mae: true,
         computation_vaspan: true,
         computation_tb: true,
-        computation_structures: true,
         theory_periodic: true,
         theory_scholar: true,
         writing_suite: true,
@@ -192,16 +236,21 @@
       color: "teal",
       isSystem: true,
       isAdminRole: false,
-      description: "Full Computation (XRD, CastAn, VaspAn, Structures), Theory & Tools, Research & Writing, Calendar, Weekly Reports & optional Editorial drafts.",
+      description: "Full Computation (CASTEP, Post-Data, XRD, MAE, VaspAn, Tight-Binding, Structures), Theory & Tools, Research & Writing, Calendar & Weekly Reports.",
       defaultQuotaKB: 1024,
       permissions: {
+        public_dashboard: true,
+        public_news: true,
+        public_cv: true,
         public_dft_theory: true,
         public_literature: true,
-        computation_xrd: true,
+        computation_structures: true,
         computation_castan: true,
+        computation_postdata: true,
+        computation_xrd: true,
+        computation_mae: true,
         computation_vaspan: true,
         computation_tb: true,
-        computation_structures: true,
         theory_periodic: true,
         theory_scholar: true,
         writing_suite: true,
@@ -220,16 +269,21 @@
       color: "green",
       isSystem: true,
       isAdminRole: false,
-      description: "Core Computation (CASTEP, VASP, XRD), Theory & Tools, Weekly Reports, DFT Quizzes, Calendar, and standard Research & Writing tools.",
+      description: "Core Computation (CASTEP, VASP, XRD, Tight-Binding), Theory & Tools, Weekly Reports, DFT Quizzes, Calendar, and standard Research & Writing tools.",
       defaultQuotaKB: 512,
       permissions: {
+        public_dashboard: true,
+        public_news: true,
+        public_cv: true,
         public_dft_theory: true,
         public_literature: true,
-        computation_xrd: true,
+        computation_structures: true,
         computation_castan: true,
+        computation_postdata: true,
+        computation_xrd: true,
+        computation_mae: true,
         computation_vaspan: true,
         computation_tb: true,
-        computation_structures: true,
         theory_periodic: true,
         theory_scholar: true,
         writing_suite: true,
@@ -248,16 +302,21 @@
       color: "amber",
       isSystem: true,
       isAdminRole: false,
-      description: "Guided research access: DFT training quizzes, basic computation/theory tools, personal calendar & weekly reports, paired with a mentor.",
+      description: "Guided research access: DFT training quizzes, Structures, XRD & Tight-Binding, Periodic Table, Scholar Search, Calendar & Weekly Reports.",
       defaultQuotaKB: 256,
       permissions: {
+        public_dashboard: true,
+        public_news: true,
+        public_cv: true,
         public_dft_theory: true,
         public_literature: true,
-        computation_xrd: true,
+        computation_structures: true,
         computation_castan: false,
+        computation_postdata: false,
+        computation_xrd: true,
+        computation_mae: false,
         computation_vaspan: false,
         computation_tb: true,
-        computation_structures: true,
         theory_periodic: true,
         theory_scholar: true,
         writing_suite: false,
@@ -279,13 +338,18 @@
       description: "Elevated access to Editorial Desk / Lam's Blog publishing and manuscript research & writing tools.",
       defaultQuotaKB: 768,
       permissions: {
+        public_dashboard: true,
+        public_news: true,
+        public_cv: true,
         public_dft_theory: true,
         public_literature: true,
-        computation_xrd: false,
+        computation_structures: false,
         computation_castan: false,
+        computation_postdata: false,
+        computation_xrd: false,
+        computation_mae: false,
         computation_vaspan: false,
         computation_tb: false,
-        computation_structures: false,
         theory_periodic: true,
         theory_scholar: true,
         writing_suite: true,
@@ -307,13 +371,18 @@
       description: "Default least-privilege tier for new sign-ins: Public showcase + DFT Theory, References, Periodic Table & Calculator, Scholar Search, and Read-Only Calendar.",
       defaultQuotaKB: 128,
       permissions: {
+        public_dashboard: true,
+        public_news: true,
+        public_cv: true,
         public_dft_theory: true,
         public_literature: true,
-        computation_xrd: false,
+        computation_structures: false,
         computation_castan: false,
+        computation_postdata: false,
+        computation_xrd: false,
+        computation_mae: false,
         computation_vaspan: false,
         computation_tb: false,
-        computation_structures: false,
         theory_periodic: true,
         theory_scholar: true,
         writing_suite: false,
@@ -385,9 +454,10 @@
       const base = BUILTIN_ROLES[id];
       const ov = custom[id];
       if (ov && typeof ov === "object") {
-        const mergedPerms = { ...base.permissions, ...(ov.permissions || {}) };
-        // Safety guardrail: Super Admin always retains core export & global sync governance rights
+        const mergedPerms = { ...base.permissions, ...hydrateGranularPermissions(ov.permissions || {}) };
+        // Safety guardrail: Super Admin always retains core platform & governance rights
         if (id === "super_admin") {
+          mergedPerms.public_dashboard = true;
           mergedPerms.data_export = true;
           mergedPerms.data_global_sync = true;
         }
@@ -422,7 +492,7 @@
         isAdminRole: Boolean(r.isAdminRole),
         description: String(r.description || "Custom academic role"),
         defaultQuotaKB: Math.max(64, Number(r.defaultQuotaKB || DEFAULT_STORAGE_QUOTA_KB)),
-        permissions: { ...BUILTIN_ROLES.ms_student.permissions, ...(r.permissions || {}) }
+        permissions: { ...BUILTIN_ROLES.ms_student.permissions, ...hydrateGranularPermissions(r.permissions || {}) }
       };
     });
     return map;
@@ -444,8 +514,9 @@
 
     if (isBuiltIn) {
       const base = BUILTIN_ROLES[id];
-      const nextPerms = { ...base.permissions, ...(roleDef?.permissions || {}) };
+      const nextPerms = { ...base.permissions, ...hydrateGranularPermissions(roleDef?.permissions || {}) };
       if (id === "super_admin") {
+        nextPerms.public_dashboard = true;
         nextPerms.data_export = true;
         nextPerms.data_global_sync = true;
       }
@@ -566,7 +637,7 @@
     const effective = {};
     const inherited = {};
     const sources = {}; // { [key]: { origin: "role" | "group" | "user", label: string } }
-    const userOverrides = (user && user.permissions && typeof user.permissions === "object") ? user.permissions : {};
+    const userOverrides = hydrateGranularPermissions((user && user.permissions && typeof user.permissions === "object") ? user.permissions : {});
 
     // Tier 1: Role defaults
     ALL_PERMISSION_KEYS.forEach(k => {
@@ -581,14 +652,15 @@
     const enumRank = {
       editorial_desk: { none: 0, draft: 1, publish: 2 },
       calendar_sync: { none: 0, read: 1, write: 2 },
-      reports_quizzes: { own: 0, review_group: 1, assign_tasks: 2 }
+      reports_quizzes: { none: 0, own: 1, review_group: 2, assign_tasks: 3 }
     };
 
     groups.forEach(g => {
       if (!g || !g.defaultPermissions || typeof g.defaultPermissions !== "object") return;
+      const gPerms = hydrateGranularPermissions(g.defaultPermissions);
       ALL_PERMISSION_KEYS.forEach(k => {
-        if (g.defaultPermissions[k] === undefined || g.defaultPermissions[k] === null || g.defaultPermissions[k] === "__inherit__") return;
-        const gVal = g.defaultPermissions[k];
+        if (gPerms[k] === undefined || gPerms[k] === null || gPerms[k] === "__inherit__") return;
+        const gVal = gPerms[k];
         if (sources[k].origin === "group") {
           // Multi-group union: take higher privilege
           if (typeof gVal === "boolean") {
@@ -953,12 +1025,15 @@
     return rec;
   }
 
-  // ---------- 10. Live Runtime RBAC Enforcement for Active Session (v386) ----------
+  // ---------- 10. Live Runtime RBAC Enforcement for Active Session (v415) ----------
   const TAB_PERMISSION_MAP = {
+    dashboard: { key: "public_dashboard", label: "Dashboard Overview" },
+    news: { key: "public_news", label: "News & Articles" },
+    cv: { key: "public_cv", label: "Academic CV" },
     xrd: { key: "computation_xrd", label: "Powder XRD Simulator" },
     castep: { key: "computation_castan", label: "CastAn (CASTEP Analysis)" },
-    "post-data": { key: "computation_castan", label: "Field / Param Post-Processing" },
-    mae: { key: "computation_castan", label: "Magnetic Anisotropy Energy" },
+    "post-data": { key: "computation_postdata", label: "Field / Param Post-Processing" },
+    mae: { key: "computation_mae", label: "Magnetic Anisotropy Energy" },
     vaspan: { key: "computation_vaspan", label: "VaspAn (VASP DFT Suite)" },
     "tight-binding": { key: "computation_tb", label: "Tight-Binding (LCAO & Topology)" },
     structures: { key: "computation_structures", label: "Crystal Structures Library" },
@@ -1044,8 +1119,17 @@
         groups: [],
         role: null,
         effective: {
+          public_dashboard: true,
+          public_news: true,
+          public_cv: true,
+          public_dft_theory: false,
+          public_literature: false,
           computation_xrd: false,
           computation_castan: false,
+          computation_postdata: false,
+          computation_mae: false,
+          computation_vaspan: false,
+          computation_tb: false,
           computation_structures: false,
           theory_periodic: false,
           theory_scholar: false,
@@ -1149,7 +1233,7 @@
     const ctx = getActiveEffectivePermissions();
     if (ctx.isAdmin && !ctx.isPreviewingRole && !ctx.isLiveView) return "assign_tasks";
     if (ctx.isVisitor || ctx.tier === "public") return "none";
-    return String(ctx.effective.reports_quizzes || "own");
+    return String(ctx.effective.reports_quizzes || "none");
   }
 
   function applyActiveRbacToDom() {
@@ -1166,6 +1250,7 @@
     ROLE_ORDER,
     DEFAULT_STORAGE_QUOTA_KB,
     TAB_PERMISSION_MAP,
+    hydrateGranularPermissions,
     loadCustomRoles,
     saveCustomRoles,
     mergeIncomingCustomRoles,

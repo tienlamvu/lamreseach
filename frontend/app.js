@@ -5870,18 +5870,21 @@ async function finalizeVerifiedUserRegistration(pending, verificationMethod = "E
 
   removeDeletedUserTombstone(email);
 
-  // Strict Tier-2 Least-Privilege Onboarding: ALL newly registered accounts default to Guest!
+  // Tier-2 Onboarding: Use Admin-configured default new-user role (defaults safely to Guest)
   const defaultNewStatus = (window.AccessControl && typeof window.AccessControl.getDefaultNewUserStatus === "function")
     ? window.AccessControl.getDefaultNewUserStatus()
     : "Active";
+  const defaultNewRoleObj = (window.AccessControl && typeof window.AccessControl.getDefaultNewUserRole === "function")
+    ? window.AccessControl.getDefaultNewUserRole()
+    : { id: "guest", label: "Guest / Visiting Collaborator" };
   const intendedRoleNote = (academicRole && !/guest|researcher/i.test(academicRole)) ? academicRole : "";
 
   const newUser = {
     email,
     name,
     affiliation,
-    roleId: "guest",
-    academicRole: "Guest / Visiting Collaborator",
+    roleId: defaultNewRoleObj.id || "guest",
+    academicRole: defaultNewRoleObj.label || "Guest / Visiting Collaborator",
     requestedRoleNote: intendedRoleNote,
     status: defaultNewStatus,
     emailVerified: true,
@@ -6964,18 +6967,21 @@ window.receiveGoogleOAuth2PopupResult = async function (payload) {
 
   removeDeletedUserTombstone(email);
 
-  // Strict Tier-2 Least-Privilege Onboarding: brand-new Google OAuth users always start as Guest!
+  // Tier-2 Onboarding: Use Admin-configured default new-user role (defaults safely to Guest)
   const defaultNewGoogleStatus = (window.AccessControl && typeof window.AccessControl.getDefaultNewUserStatus === "function")
     ? window.AccessControl.getDefaultNewUserStatus()
     : "Active";
+  const defaultNewGoogleRoleObj = (window.AccessControl && typeof window.AccessControl.getDefaultNewUserRole === "function")
+    ? window.AccessControl.getDefaultNewUserRole()
+    : { id: "guest", label: "Guest / Visiting Collaborator" };
 
   const newGoogleUser = {
     email,
     name: fullName,
     picture,
     affiliation: "Visiting / External Researcher",
-    roleId: "guest",
-    academicRole: "Guest / Visiting Collaborator",
+    roleId: defaultNewGoogleRoleObj.id || "guest",
+    academicRole: defaultNewGoogleRoleObj.label || "Guest / Visiting Collaborator",
     status: defaultNewGoogleStatus,
     emailVerified: true,
     verifiedAt: nowStr,
@@ -7554,7 +7560,9 @@ function openUserAccountModal(initialTab = "profile") {
     permMatHost.innerHTML = rbac.PERMISSION_GROUPS.flatMap(g => g.items).map(item => {
       const val = eff[item.key];
       const src = ev.sources && ev.sources[item.key];
-      const srcLabel = src ? (src.origin === "user" ? "Custom Override" : (src.origin === "group" ? `Group: ${src.source}` : "Role Default")) : "Role Default";
+      const srcLabel = src
+        ? (src.origin === "user" ? "Custom Override" : (src.origin === "group" ? (src.label || "Group Template") : "Role Default"))
+        : "Role Default";
       return `
         <div class="uam-perm-item">
           <div style="min-width:0;">

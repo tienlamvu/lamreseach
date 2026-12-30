@@ -21,23 +21,24 @@
   const UPGRADE_REQS_LS_KEY = "matsci_role_upgrade_requests_v1";
   const PREVIEW_ROLE_SS_KEY = "matsci_admin_preview_role_v1";
 
-  // ---------- 1. Canonical Public Baseline Policy & Module Catalog ----------
+  // ---------- 1. Canonical Public Baseline Policy & Module Catalog (20 Granular Controls) ----------
   const DEFAULT_PUBLIC_PERMISSIONS = {
-    // Public showcase sections (default ON for unauthenticated visitors)
+    // Public showcase sections (default ON for unauthenticated visitors, editable by Admin)
     public_dashboard: true,
     public_news: true,
     public_cv: true,
-    // Curated educational / reference sections (default OFF for Public, editable by Admin)
-    public_dft_theory: false,
-    public_literature: false,
     // Computation, Theory, Writing, Editorial, Calendar, Reports, Export & Global Sync (strictly OFF by default for Public)
-    computation_xrd: false,
+    computation_structures: false,
     computation_castan: false,
+    computation_postdata: false,
+    computation_xrd: false,
+    computation_mae: false,
     computation_vaspan: false,
     computation_tb: false,
-    computation_structures: false,
+    public_dft_theory: false,
     theory_periodic: false,
     theory_scholar: false,
+    public_literature: false,
     writing_suite: false,
     editorial_desk: "none",
     calendar_sync: "none",
@@ -47,33 +48,53 @@
   };
 
   const DEFAULT_ACCESS_POLICY = {
-    version: 1,
+    version: 2,
     defaultNewUserRoleId: "guest",
     defaultNewUserStatus: "Active", // "Active" | "Pending Approval"
     publicPermissions: { ...DEFAULT_PUBLIC_PERMISSIONS },
     updatedAtMs: 0
   };
 
-  // Unified Module Catalog (maps every top-level tab, sub-module & action key)
+  // Unified Module Catalog (maps EVERY top-level tab, sub-module & governance right independently)
   const MODULE_CATALOG = [
-    { key: "public_dashboard", tabIds: ["dashboard"], label: "Dashboard Overview", group: "Public & Core", type: "bool", signedInDefault: true },
-    { key: "public_news", tabIds: ["news"], label: "Lam's Blog (Read-Only)", group: "Public & Core", type: "bool", signedInDefault: true },
-    { key: "public_cv", tabIds: ["cv"], label: "Academic CV (Public)", group: "Public & Core", type: "bool", signedInDefault: true },
-    { key: "public_dft_theory", tabIds: ["dft-theory"], label: "DFT Theory Lectures", group: "Theory & Reference", type: "bool" },
-    { key: "public_literature", tabIds: ["literature"], label: "References Library", group: "Theory & Reference", type: "bool" },
-    { key: "computation_structures", tabIds: ["structures"], label: "Crystal Structures (CIF/3D)", group: "Computation", type: "bool" },
-    { key: "computation_castan", tabIds: ["castep", "post-data", "mae"], label: "CASTEP: CastAn, Post-Data & MAE", group: "Computation", type: "bool" },
-    { key: "computation_xrd", tabIds: ["xrd"], label: "CASTEP: Powder XRD Simulator", group: "Computation", type: "bool" },
-    { key: "computation_vaspan", tabIds: ["vaspan"], label: "VASP: VaspAn Input & Analysis Suite", group: "Computation", type: "bool" },
-    { key: "computation_tb", tabIds: ["tight-binding"], label: "Tight-Binding (LCAO, SK & Topology)", group: "Computation", type: "bool" },
-    { key: "theory_periodic", tabIds: ["toolkit"], label: "Periodic Table & Calculator", group: "Theory & Tools", type: "bool" },
-    { key: "theory_scholar", tabIds: ["scholar"], label: "Scholar Search Engine", group: "Research & Writing", type: "bool" },
-    { key: "writing_suite", tabIds: ["manuscript"], label: "Journal Finder, Plagiarism & Diff", group: "Research & Writing", type: "bool" },
+    { key: "public_dashboard", tabIds: ["dashboard"], label: "Dashboard Overview", menuPath: "Dashboard", group: "🏛️ Public & Core Pages", groupId: "core", type: "bool", superAdminLocked: true },
+    { key: "public_news", tabIds: ["news"], label: "News & Articles (Read)", menuPath: "News & Schedule → News & Articles", group: "🏛️ Public & Core Pages", groupId: "core", type: "bool" },
+    { key: "public_cv", tabIds: ["cv"], label: "Academic CV", menuPath: "Academic CV", group: "🏛️ Public & Core Pages", groupId: "core", type: "bool" },
+    { key: "computation_structures", tabIds: ["structures"], label: "Crystal Structures (3D CIF / POSCAR)", menuPath: "Computation → Crystal Structures", group: "🧪 Computation — CASTEP & Structures", groupId: "castep", type: "bool" },
+    { key: "computation_castan", tabIds: ["castep"], label: "CastAn (CASTEP Analysis)", menuPath: "Computation → CASTEP → CastAn", group: "🧪 Computation — CASTEP & Structures", groupId: "castep", type: "bool" },
+    { key: "computation_postdata", tabIds: ["post-data"], label: "Field / Param Post-Processing", menuPath: "Computation → CASTEP → Post-Processing", group: "🧪 Computation — CASTEP & Structures", groupId: "castep", type: "bool" },
+    { key: "computation_xrd", tabIds: ["xrd"], label: "Powder XRD Simulator", menuPath: "Computation → CASTEP → X-ray diffraction", group: "🧪 Computation — CASTEP & Structures", groupId: "castep", type: "bool" },
+    { key: "computation_mae", tabIds: ["mae"], label: "Magnetic Anisotropy Energy (MAE)", menuPath: "Computation → CASTEP → MAE", group: "🧪 Computation — CASTEP & Structures", groupId: "castep", type: "bool" },
+    { key: "computation_vaspan", tabIds: ["vaspan"], label: "VaspAn (VASP DFT Suite)", menuPath: "Computation → VASP → VaspAn", group: "⚛️ Computation — VASP & Tight-Binding", groupId: "vasp_tb", type: "bool" },
+    { key: "computation_tb", tabIds: ["tight-binding"], label: "Tight-Binding Studio (LCAO & SK)", menuPath: "Computation → Tight-Binding", group: "⚛️ Computation — VASP & Tight-Binding", groupId: "vasp_tb", type: "bool" },
+    { key: "public_dft_theory", tabIds: ["dft-theory"], label: "DFT Theory Lectures", menuPath: "Theory & Tools → DFT Theory", group: "🎓 Theory & Tools", groupId: "theory", type: "bool" },
+    { key: "theory_periodic", tabIds: ["toolkit"], label: "Periodic Table & Calculator", menuPath: "Theory & Tools → Periodic Table & Calc", group: "🎓 Theory & Tools", groupId: "theory", type: "bool" },
+    { key: "theory_scholar", tabIds: ["scholar"], label: "Scholar Search Engine", menuPath: "Research & Writing → Scholar Search", group: "📚 Research & Writing", groupId: "writing", type: "bool" },
+    { key: "public_literature", tabIds: ["literature"], label: "References Library", menuPath: "Research & Writing → References", group: "📚 Research & Writing", groupId: "writing", type: "bool" },
+    { key: "writing_suite", tabIds: ["manuscript"], label: "Journal Finder, Plagiarism & Diff", menuPath: "Research & Writing → Journal & Plagiarism", group: "📚 Research & Writing", groupId: "writing", type: "bool" },
+    {
+      key: "reports_quizzes",
+      tabIds: ["weekly-report"],
+      label: "Weekly Reports & Quizzes",
+      menuPath: "Research & Writing → Weekly Report",
+      group: "📚 Research & Writing",
+      groupId: "writing",
+      type: "enum",
+      options: [
+        { value: "none", label: "None (Locked)" },
+        { value: "own", label: "Submit Own" },
+        { value: "review_group", label: "Review Group" },
+        { value: "assign_tasks", label: "Review & Assign" }
+      ],
+      publicLocked: "none"
+    },
     {
       key: "editorial_desk",
       tabIds: [],
       label: "Editorial Desk / Blog Authoring",
-      group: "Editorial & Collab",
+      menuPath: "News & Articles → Editorial Desk",
+      group: "🛡️ Editorial, Schedule & Governance",
+      groupId: "collab_gov",
       type: "enum",
       options: [
         { value: "none", label: "None" },
@@ -86,34 +107,22 @@
       key: "calendar_sync",
       tabIds: ["calendar"],
       label: "Research Calendar & Sync",
-      group: "Editorial & Collab",
+      menuPath: "News & Schedule → Calendar",
+      group: "🛡️ Editorial, Schedule & Governance",
+      groupId: "collab_gov",
       type: "enum",
       options: [
-        { value: "none", label: "None" },
+        { value: "none", label: "None (Locked)" },
         { value: "read", label: "Read Only" },
         { value: "write", label: "Read & Write" }
       ],
       publicOptions: [
-        { value: "none", label: "None" },
+        { value: "none", label: "None (Locked)" },
         { value: "read", label: "Read Only" }
       ]
     },
-    {
-      key: "reports_quizzes",
-      tabIds: ["weekly-report"],
-      label: "Weekly Reports & Quizzes",
-      group: "Editorial & Collab",
-      type: "enum",
-      options: [
-        { value: "none", label: "None" },
-        { value: "own", label: "Submit Own" },
-        { value: "review_group", label: "Review Group" },
-        { value: "assign_tasks", label: "Review & Assign" }
-      ],
-      publicLocked: "none"
-    },
-    { key: "data_export", tabIds: [], label: "Allow Export (CSV/JSON/CIF/PPTX)", group: "Governance", type: "bool" },
-    { key: "data_global_sync", tabIds: [], label: "Allow Global data.json Sync", group: "Governance", type: "bool", publicLocked: false }
+    { key: "data_export", tabIds: [], label: "Allow Export (CSV / JSON / CIF / PPTX)", menuPath: "Global Export Controls", group: "🛡️ Editorial, Schedule & Governance", groupId: "collab_gov", type: "bool", superAdminLocked: true },
+    { key: "data_global_sync", tabIds: [], label: "Allow Global data.json Sync", menuPath: "Admin Cloud Sync", group: "🛡️ Editorial, Schedule & Governance", groupId: "collab_gov", type: "bool", publicLocked: false, superAdminLocked: true }
   ];
 
   const TAB_TO_MODULE = {
@@ -124,8 +133,8 @@
     literature: { permKey: "public_literature", label: "References Library", desc: "DOI literature organizer, citation library, and Mendeley synchronization." },
     structures: { permKey: "computation_structures", label: "Crystal Structures Library (3D CIF / POSCAR)", desc: "Interactive 3D crystal viewer, symmetry analyzer, and strain structure builder." },
     castep: { permKey: "computation_castan", label: "CastAn (CASTEP Analysis)", desc: "Electronic bands, PDOS, phonon dispersion, optical spectra, and 3D charge density tools." },
-    "post-data": { permKey: "computation_castan", label: "Field & Parameter Post-Processing", desc: "Electric-field sweeps, strain sweeps, Rashba, Berry curvature, CI-NEB, and polarization analysis." },
-    mae: { permKey: "computation_castan", label: "Magnetic Anisotropy Energy (MAE) Analyzer", desc: "Polar & azimuthal MAE curves, VCMA electric-field sweeps, and Bruno SOC analysis." },
+    "post-data": { permKey: "computation_postdata", label: "Field & Parameter Post-Processing", desc: "Electric-field sweeps, strain sweeps, Rashba, Berry curvature, CI-NEB, and polarization analysis." },
+    mae: { permKey: "computation_mae", label: "Magnetic Anisotropy Energy (MAE) Analyzer", desc: "Polar & azimuthal MAE curves, VCMA electric-field sweeps, and Bruno SOC analysis." },
     xrd: { permKey: "computation_xrd", label: "Powder XRD & Diffraction Simulator", desc: "Bragg reflection simulation, phase matching, and crystallographic peak indexing." },
     vaspan: { permKey: "computation_vaspan", label: "VaspAn (VASP DFT Input & Analysis Suite)", desc: "Interactive 3D structure engineer, reactive 4-file VASP Input Studio (INCAR, POSCAR, KPOINTS, POTCAR), pre-flight linter, and post-processing suite." },
     "tight-binding": { permKey: "computation_tb", label: "Tight-Binding Suite (LCAO, Slater–Koster & Topology)", desc: "Interactive Bloch Hamiltonian solver with 12 benchmark models, custom crystal Slater–Koster builder, spin-valley fat-bands, 2D/3D BZ dispersion, and DOS/PDOS." },
@@ -184,13 +193,19 @@
     };
     const mergeFrom = (src) => {
       if (!src || typeof src !== "object") return;
+      if (src.defaultNewUserRoleId && typeof src.defaultNewUserRoleId === "string" && src.defaultNewUserRoleId !== "super_admin") {
+        out.defaultNewUserRoleId = src.defaultNewUserRoleId.trim();
+      }
       if (src.defaultNewUserStatus === "Pending Approval" || src.defaultNewUserStatus === "Active") {
         out.defaultNewUserStatus = src.defaultNewUserStatus;
       }
       if (src.publicPermissions && typeof src.publicPermissions === "object") {
+        const srcPub = (_rbac() && typeof _rbac().hydrateGranularPermissions === "function")
+          ? _rbac().hydrateGranularPermissions(src.publicPermissions)
+          : src.publicPermissions;
         Object.keys(DEFAULT_PUBLIC_PERMISSIONS).forEach(k => {
-          if (src.publicPermissions[k] !== undefined) {
-            out.publicPermissions[k] = src.publicPermissions[k];
+          if (srcPub[k] !== undefined) {
+            out.publicPermissions[k] = srcPub[k];
           }
         });
       }
@@ -232,14 +247,20 @@
       }
       return cur;
     }
+    const incomingPubRaw = (nextPolicy && nextPolicy.publicPermissions) || {};
+    const incomingPub = (_rbac() && typeof _rbac().hydrateGranularPermissions === "function")
+      ? _rbac().hydrateGranularPermissions(incomingPubRaw)
+      : incomingPubRaw;
+    const rawDefRole = (nextPolicy && nextPolicy.defaultNewUserRoleId) || cur.defaultNewUserRoleId || "guest";
+    const safeDefRole = (rawDefRole && rawDefRole !== "super_admin") ? String(rawDefRole).trim() : "guest";
     const merged = {
       ...cur,
       ...(nextPolicy && typeof nextPolicy === "object" ? nextPolicy : {}),
-      defaultNewUserRoleId: "guest",
+      defaultNewUserRoleId: safeDefRole,
       publicPermissions: {
         ...DEFAULT_PUBLIC_PERMISSIONS,
         ...(opts.onlyIfNewer ? {} : (cur.publicPermissions || {})),
-        ...((nextPolicy && nextPolicy.publicPermissions) || {})
+        ...incomingPub
       },
       updatedAtMs: opts.preserveTimestamp && incomingTs ? incomingTs : Date.now()
     };
@@ -275,6 +296,7 @@
   function resetPublicAccessPolicyToDefault() {
     return saveAccessPolicy(
       {
+        defaultNewUserRoleId: "guest",
         defaultNewUserStatus: "Active",
         publicPermissions: { ...DEFAULT_PUBLIC_PERMISSIONS }
       },
@@ -285,6 +307,17 @@
   function getDefaultNewUserStatus() {
     const pol = loadAccessPolicy();
     return pol.defaultNewUserStatus === "Pending Approval" ? "Pending Approval" : "Active";
+  }
+
+  function getDefaultNewUserRole() {
+    const pol = loadAccessPolicy();
+    const rbac = _rbac();
+    const allRoles = rbac ? rbac.getAllRoles() : {};
+    const wanted = String(pol.defaultNewUserRoleId || "guest").trim();
+    if (wanted && wanted !== "super_admin" && allRoles[wanted]) {
+      return allRoles[wanted];
+    }
+    return allRoles.guest || { id: "guest", label: "Guest / Visiting Collaborator", shortLabel: "Guest" };
   }
 
   // ---------- 3. Guest Role Upgrade Requests Store ----------
@@ -516,7 +549,11 @@
       color: "rose",
       rank: 100,
       permissions: {
-        computation_xrd: true, computation_castan: true, computation_structures: true,
+        public_dashboard: true, public_news: true, public_cv: true,
+        public_dft_theory: true, public_literature: true,
+        computation_xrd: true, computation_castan: true, computation_postdata: true,
+        computation_mae: true, computation_vaspan: true, computation_tb: true,
+        computation_structures: true,
         theory_periodic: true, theory_scholar: true, writing_suite: true,
         editorial_desk: "publish", calendar_sync: "write", reports_quizzes: "assign_tasks",
         data_export: true, data_global_sync: true
@@ -560,8 +597,6 @@
           public_dashboard: true,
           public_news: true,
           public_cv: true,
-          public_dft_theory: true,
-          public_literature: true,
           ...(targetRole.permissions || {})
         };
         return {
@@ -624,8 +659,6 @@
             public_dashboard: true,
             public_news: true,
             public_cv: true,
-            public_dft_theory: true,
-            public_literature: true,
             ...ev.effective
           },
           sources: ev.sources,
@@ -756,8 +789,6 @@
         public_dashboard: true,
         public_news: true,
         public_cv: true,
-        public_dft_theory: true,
-        public_literature: true,
         ...ev.effective
       },
       sources: ev.sources,
@@ -1053,8 +1084,10 @@
       adminControlsWrap.style.display = (canManageUsers || canSyncGlobal) ? "flex" : "none";
     }
 
-    // 2) Desktop Navbar: Keep ALL 6 top-level menus & dropdown items visible at full contrast
-    // with no dimming or padlock icons (clicking an unpermitted tool opens the Sign-In / Role Access Gate!)
+    // 2) Desktop Navbar: ALWAYS keep ALL 6 top-level menus, ALL dropdown items, ALL submenus
+    // (CASTEP ▸, VASP ▸) & dividers visible at full contrast for EVERY role (Public, Guest,
+    // Students, Collaborators, Custom Roles & Admin) — with zero dimming or padlock icons.
+    // Permissions strictly govern access when clicking any menu item or navigating via URL!
     const nav = document.getElementById("main-horizontal-nav");
     if (nav) {
       nav.querySelectorAll("[data-tab]").forEach(el => {
@@ -1067,27 +1100,13 @@
           el.removeAttribute("title");
         }
       });
-      // For signed-in non-admin roles, automatically hide a parent submenu (e.g. CASTEP ▸ or VASP ▸)
-      // when ALL of its child tools are restricted for that role; keep Public navigation full & crisp
-      // so visitors always see the full menu bar and reach the Sign-In Required gate on click.
-      const isSignedInRestrictedMode = Boolean(ctx.isLoggedIn && !ctx.isAdmin && ctx.tier !== "public");
       nav.querySelectorAll(".nav-submenu-wrap").forEach(sm => {
-        if (!isSignedInRestrictedMode) {
-          sm.style.display = "";
-          sm.querySelectorAll(".nav-sub-divider").forEach(d => { d.style.display = ""; });
-          return;
-        }
-        const childLinks = Array.from(sm.querySelectorAll("[data-tab]"));
-        const anyAllowed = childLinks.some(el => canAccessModule(el.getAttribute("data-tab"), ctx));
-        sm.style.display = anyAllowed ? "" : "none";
-        // Also hide the "Other tools" section divider inside CASTEP if neither XRD nor MAE is permitted
-        const otherDiv = sm.querySelector(".nav-sub-divider[data-section='castep-other']");
-        if (otherDiv) {
-          const otherAllowed = canAccessModule("xrd", ctx) || canAccessModule("mae", ctx);
-          otherDiv.style.display = otherAllowed ? "" : "none";
-        }
+        sm.classList.remove("rbac-hidden-nav", "rbac-nav-locked");
+        sm.style.display = "";
+        sm.querySelectorAll(".nav-sub-divider").forEach(d => { d.style.display = ""; });
       });
       nav.querySelectorAll(".nav-dropdown").forEach(dd => {
+        dd.classList.remove("rbac-hidden-nav");
         dd.style.display = "";
       });
     }
@@ -1152,6 +1171,7 @@
     saveAccessPolicy,
     resetPublicAccessPolicyToDefault,
     getDefaultNewUserStatus,
+    getDefaultNewUserRole,
     loadRoleUpgradeRequests,
     saveRoleUpgradeRequests,
     submitRoleUpgradeRequest,

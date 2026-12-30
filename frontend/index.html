@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=397"
-    onerror="this.href='/static/styles.css?v=397'" />
+  <link rel="stylesheet" href="styles.css?v=415"
+    onerror="this.href='/static/styles.css?v=415'" />
   <link rel="stylesheet" href="vaspan.css?v=402"
     onerror="this.href='/static/vaspan.css?v=402'" />
   <link rel="stylesheet" href="tb_studio.css?v=414"
@@ -616,6 +616,8 @@
                     title="Create a new personal user account">➕ Add User</button>
                   <button class="btn btn-teal btn-sm" onclick="openAdminGroupsModal()"
                     title="Create &amp; manage user groups for visibility targeting">🏷️ Manage User Groups</button>
+                  <button class="btn btn-outline btn-sm" onclick="openAumCustomRolesModal(null, 'matrix')"
+                    title="Open Role &amp; Access Policy Control Matrix for Public, Guest &amp; Lab Roles">🛡️ Role Control</button>
                   <button class="btn btn-outline btn-sm" onclick="refreshCloudUsersNow(true)"
                     title="Pull latest registered users &amp; workspaces from Cloud">🔄 Refresh Live Cloud Users</button>
                   <button class="btn btn-primary btn-sm" onclick="openAdminUsersModal()">🔍 Inspect All Users &amp; Manage
@@ -13743,6 +13745,7 @@
         <div class="aum-header-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openAdminEditUserModal(null)">➕ Add User</button>
           <button type="button" class="btn btn-teal btn-sm" onclick="openAdminGroupsModal()">🏷️ Groups</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="openAumCustomRolesModal(null, 'matrix')" title="Configure exact per-module access permissions for Public, Guest &amp; all Academic Lab Roles">🛡️ Role Control</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="exportAdminUsersStatsCsv()" title="Export all users &amp; workspace statistics as CSV">📥 CSV</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="openAdminEmailRelayModal()" title="Configure Email Verification &amp; OTP Relay">📧 Email Relay</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="refreshCloudUsersNow(true)" title="Pull latest cloud users &amp; workspaces">🔄 Refresh</button>
@@ -14125,12 +14128,12 @@
   <!-- MODAL: CUSTOM ACADEMIC LAB ROLE CREATOR (RBAC PHASE 1)               -->
   <!-- ==================================================================== -->
   <div id="aum-custom-roles-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:1120px; width:97%;">
-      <div class="card-header" style="border-bottom:1px solid var(--border-color); padding-bottom:11px; margin-bottom:12px; flex-wrap:nowrap; align-items:flex-start; gap:12px;">
+    <div class="modal-box" style="max-width:1320px; width:97%;">
+      <div class="card-header" style="border-bottom:1px solid var(--border-color); padding-bottom:11px; margin-bottom:10px; flex-wrap:nowrap; align-items:flex-start; gap:12px;">
         <div style="min-width:0; flex:1;">
-          <div class="card-title" style="font-size:17px; color:var(--text-main);">🛡️ Roles &amp; Access Policy Matrix</div>
+          <div class="card-title" style="font-size:17px; color:var(--text-main);">🛡️ Roles &amp; Access Policy Control Center</div>
           <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-            Configure exact module access for <strong>Public (Not Signed In)</strong>, default <strong>Guest</strong> sign-ins, and all Academic Lab Roles — changes apply live across navigation, routes &amp; Preview As Role.
+            All navigation menus stay visible to every audience. Use this matrix to grant or restrict exact module access for <strong>Public</strong>, <strong>Guest</strong>, and every Academic Lab Role — changes apply live.
           </div>
         </div>
         <button type="button" class="btn btn-outline btn-sm" style="flex-shrink:0;" onclick="closeModal('aum-custom-roles-modal')">✕ Close</button>
@@ -16838,10 +16841,10 @@
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
   <script src="weekly_report_studio.js?v=397"
     onerror="this.src='/static/weekly_report_studio.js?v=397'"></script>
-  <script src="app.js?v=414" onerror="this.src='/static/app.js?v=414'"></script>
-  <script src="user_rbac_engine.js?v=403" onerror="this.src='/static/user_rbac_engine.js?v=403'"></script>
-  <script src="accessControl.js?v=403" onerror="this.src='/static/accessControl.js?v=403'"></script>
-  <script src="user_manager_pro.js?v=391" onerror="this.src='/static/user_manager_pro.js?v=391'"></script>
+  <script src="app.js?v=415" onerror="this.src='/static/app.js?v=415'"></script>
+  <script src="user_rbac_engine.js?v=415" onerror="this.src='/static/user_rbac_engine.js?v=415'"></script>
+  <script src="accessControl.js?v=415" onerror="this.src='/static/accessControl.js?v=415'"></script>
+  <script src="user_manager_pro.js?v=415" onerror="this.src='/static/user_manager_pro.js?v=415'"></script>
   <script src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>
   <script src="abstract_rhetoric_analyzer.js?v=370"
