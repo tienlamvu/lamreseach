@@ -1408,8 +1408,16 @@
     height: clamp(320px, 50vh, 480px) !important;
   }
   body.studio-fs-castep #tab-castep .studio-fs-sep,
-  body.studio-fs-vaspan #tab-vaspan .studio-fs-sep {
+  body.studio-fs-vaspan #tab-vaspan .studio-fs-sep,
+  body.studio-fs-castep #tab-castep .studio-split-handle,
+  body.studio-fs-vaspan #tab-vaspan .studio-split-handle {
     display: none !important;
+  }
+  body.studio-fs-castep #tab-castep .vesta-workspace-body,
+  body.studio-fs-vaspan #tab-vaspan .vesta-workspace-body,
+  body.studio-fs-castep #tab-castep .castep-files-grid,
+  body.studio-fs-vaspan #tab-vaspan .vaspan-input-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
   }
 
   /* General Table Horizontal Scroll Safety Across All Tabs */

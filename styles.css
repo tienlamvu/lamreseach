@@ -39533,34 +39533,149 @@ body.studio-fs-vaspan.studio-fs-show-kpi #tab-vaspan .castep-kpi-grid {
   margin-bottom: 10px !important;
 }
 
-/* Full-Viewport Workbench Expansion & Optional 100%-Width Sidebar Collapse */
+/* Full-Viewport Workbench Expansion, Drag-Resizable Splits & 100%-Width Sidebar Collapse */
+.studio-split-handle {
+  display: none !important;
+}
+body.studio-resizing-col,
+body.studio-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+body.studio-resizing-row,
+body.studio-resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+body.studio-fs-castep #tab-castep .studio-split-handle,
+body.studio-fs-vaspan #tab-vaspan .studio-split-handle {
+  display: flex !important;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  z-index: 12;
+  transition: background-color 0.14s ease;
+}
+body.studio-fs-castep #tab-castep .studio-split-v,
+body.studio-fs-vaspan #tab-vaspan .studio-split-v {
+  width: 100%;
+  min-height: 120px;
+  align-self: stretch;
+  cursor: col-resize;
+  border-radius: 6px;
+}
+body.studio-fs-castep #tab-castep .studio-split-h,
+body.studio-fs-vaspan #tab-vaspan .studio-split-h {
+  width: 100%;
+  height: 9px;
+  cursor: row-resize;
+  background: #f5efe6;
+  border-bottom: 1px solid #e2d8ce;
+}
+.studio-split-grip {
+  border-radius: 999px;
+  background: #cfc4b7;
+  transition: background-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+}
+.studio-split-v .studio-split-grip {
+  width: 3px;
+  height: 44px;
+}
+.studio-split-h .studio-split-grip {
+  width: 48px;
+  height: 3px;
+}
+body.studio-fullscreen-mode .studio-split-handle:hover {
+  background: rgba(180, 83, 9, 0.08);
+}
+body.studio-fullscreen-mode .studio-split-handle:hover .studio-split-grip,
+body.studio-fullscreen-mode .studio-split-handle.is-dragging .studio-split-grip {
+  background: #b45309;
+  box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.18);
+}
+body.studio-fullscreen-mode .studio-split-handle.is-dragging {
+  background: rgba(180, 83, 9, 0.14);
+}
+.studio-split-pill {
+  display: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #2b1f17;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--font-mono, Consolas, monospace);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  z-index: 30;
+}
+.studio-split-handle.is-dragging .studio-split-pill {
+  display: inline-block;
+}
+
+/* Split 1: Left Explorer Sidebar <-> Main Stage */
 body.studio-fs-castep #tab-castep .castep-studio-workbench,
 body.studio-fs-vaspan #tab-vaspan .castep-studio-workbench {
-  grid-template-columns: 274px minmax(0, 1fr) !important;
-  gap: 12px !important;
+  grid-template-columns: var(--studio-sb-w, 274px) 10px minmax(0, 1fr) !important;
+  gap: 0 !important;
 }
 body.studio-fs-castep.studio-fs-no-sidebar #tab-castep .castep-studio-workbench,
 body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .castep-studio-workbench {
   grid-template-columns: minmax(0, 1fr) !important;
 }
 body.studio-fs-castep.studio-fs-no-sidebar #tab-castep .castep-jobs-sidebar,
-body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .castep-jobs-sidebar {
+body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .castep-jobs-sidebar,
+body.studio-fs-castep.studio-fs-no-sidebar #tab-castep .studio-split-handle[data-split="sidebar"],
+body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .studio-split-handle[data-split="sidebar"] {
   display: none !important;
 }
 body.studio-fs-castep #tab-castep .castep-jobs-sidebar,
 body.studio-fs-vaspan #tab-vaspan .castep-jobs-sidebar {
   top: 62px !important;
   max-height: calc(100vh - 76px) !important;
+  min-width: 0 !important;
 }
 
-/* Generous Desktop Workstation Height for 3D Structure Viewport & VESTA Dock */
+/* Split 2: 3D Structure View VESTA Left Dock <-> 3D Viewport */
+body.studio-fs-castep #tab-castep .vesta-workspace-body,
+body.studio-fs-vaspan #tab-vaspan .vesta-workspace-body {
+  grid-template-columns: 32px var(--studio-dock-w, 268px) 8px minmax(0, 1fr) !important;
+}
+body.studio-fs-castep #tab-castep .vesta-left-dock,
+body.studio-fs-vaspan #tab-vaspan .vesta-left-dock {
+  max-width: none !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+/* Split 3: Generous & Drag-Resizable 3D Structure Viewport Height */
 body.studio-fs-castep #tab-castep .vesta-3d-canvas-wrap,
 body.studio-fs-vaspan #tab-vaspan .vesta-3d-canvas-wrap {
-  height: clamp(540px, calc(100vh - 235px), 900px) !important;
+  height: var(--studio-3d-h, clamp(540px, calc(100vh - 235px), 900px)) !important;
 }
 body.studio-fs-castep #tab-castep .vesta-dock-pane,
 body.studio-fs-vaspan #tab-vaspan .vesta-dock-pane {
   max-height: clamp(640px, calc(100vh - 175px), 980px) !important;
+}
+
+/* Split 4: Input & Files Editor Dual Columns */
+body.studio-fs-castep #tab-castep .castep-files-grid {
+  grid-template-columns: var(--studio-files-w, 380px) 10px minmax(0, 1fr) !important;
+  gap: 0 !important;
+}
+body.studio-fs-vaspan #tab-vaspan .vaspan-input-layout {
+  grid-template-columns: var(--studio-files-w, 52%) 10px minmax(0, 1fr) !important;
+  gap: 0 !important;
 }
 
 

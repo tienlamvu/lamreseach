@@ -1137,12 +1137,255 @@ document.addEventListener("keydown", (ev) => {
 // and automatic high-DPI 3D & plot canvas reflow.
 // ============================================================================
 (function initStudioFullscreenController() {
+  const FS_SIZES_LS_KEY = "studio_fs_sizes_v1";
+  const FS_DEFAULTS = {
+    castep: { sidebar: 274, dock: 268, canvasH: null, files: 380 },
+    vaspan: { sidebar: 274, dock: 268, canvasH: null, files: null }
+  };
+
+  function _loadSavedSizes() {
+    try {
+      const raw = localStorage.getItem(FS_SIZES_LS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          castep: Object.assign({}, FS_DEFAULTS.castep, parsed.castep || {}),
+          vaspan: Object.assign({}, FS_DEFAULTS.vaspan, parsed.vaspan || {})
+        };
+      }
+    } catch (_) {}
+    return {
+      castep: { ...FS_DEFAULTS.castep },
+      vaspan: { ...FS_DEFAULTS.vaspan }
+    };
+  }
+
+  function _saveSizes() {
+    try {
+      localStorage.setItem(FS_SIZES_LS_KEY, JSON.stringify(FS_STATE.sizes));
+    } catch (_) {}
+  }
+
   const FS_STATE = {
     activeStudio: null, // "castep" | "vaspan" | null
     sidebarHidden: false,
     kpiShown: false,
-    savedScrollY: 0
+    savedScrollY: 0,
+    sizes: _loadSavedSizes()
   };
+
+  function _applyStudioSizeVars(studioId) {
+    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const root = document.getElementById(`tab-${sid}`);
+    if (!root) return;
+    const sz = FS_STATE.sizes[sid] || FS_DEFAULTS[sid];
+    if (Number.isFinite(sz.sidebar) && sz.sidebar >= 180) {
+      root.style.setProperty("--studio-sb-w", `${Math.round(sz.sidebar)}px`);
+    } else {
+      root.style.removeProperty("--studio-sb-w");
+    }
+    if (Number.isFinite(sz.dock) && sz.dock >= 185) {
+      root.style.setProperty("--studio-dock-w", `${Math.round(sz.dock)}px`);
+    } else {
+      root.style.removeProperty("--studio-dock-w");
+    }
+    if (Number.isFinite(sz.canvasH) && sz.canvasH >= 260) {
+      root.style.setProperty("--studio-3d-h", `${Math.round(sz.canvasH)}px`);
+    } else {
+      root.style.removeProperty("--studio-3d-h");
+    }
+    if (Number.isFinite(sz.files) && sz.files >= 250) {
+      root.style.setProperty("--studio-files-w", `${Math.round(sz.files)}px`);
+    } else {
+      root.style.removeProperty("--studio-files-w");
+    }
+  }
+
+  function _createSplitHandle(studioId, splitKey, orientation, label) {
+    const h = document.createElement("div");
+    h.className = `studio-split-handle studio-split-${orientation === "h" ? "h" : "v"}`;
+    h.dataset.studio = studioId;
+    h.dataset.split = splitKey;
+    h.setAttribute("role", "separator");
+    h.setAttribute("aria-orientation", orientation === "h" ? "horizontal" : "vertical");
+    h.setAttribute("tabindex", "0");
+    h.title = `Drag to resize ${label} · Double-click to reset`;
+    h.innerHTML = `<span class="studio-split-grip" aria-hidden="true"></span><span class="studio-split-pill" aria-hidden="true"></span>`;
+
+    // Double-click resets this split cleanly to default
+    h.addEventListener("dblclick", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      resetSplitSize(studioId, splitKey);
+      if (typeof showToast === "function") showToast(`↺ Reset ${label} size to default`, "info");
+    });
+
+    // Pointer drag handler (60fps smooth with pointer capture over canvases)
+    h.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 && ev.pointerType === "mouse") return;
+      if (FS_STATE.activeStudio !== studioId) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      const root = document.getElementById(`tab-${studioId}`);
+      if (!root) return;
+      const isHoriz = orientation === "h";
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      const pill = h.querySelector(".studio-split-pill");
+
+      // Measure live starting size directly from target DOM element
+      let startVal = 274;
+      let minVal = 185;
+      let maxVal = 560;
+      if (splitKey === "sidebar") {
+        const sb = root.querySelector(".castep-jobs-sidebar");
+        startVal = sb ? sb.getBoundingClientRect().width : 274;
+        minVal = 185;
+        maxVal = Math.max(360, Math.min(620, Math.round(window.innerWidth * 0.46)));
+      } else if (splitKey === "dock") {
+        const dk = root.querySelector(".vesta-left-dock");
+        const wb = root.querySelector(".vesta-workspace-body");
+        startVal = dk ? dk.getBoundingClientRect().width : 268;
+        minVal = 195;
+        const wbW = wb ? wb.getBoundingClientRect().width : window.innerWidth;
+        maxVal = Math.max(300, Math.min(480, Math.round(wbW * 0.46)));
+      } else if (splitKey === "canvas-h") {
+        const cvWrap = root.querySelector(".vesta-3d-canvas-wrap");
+        startVal = cvWrap ? cvWrap.getBoundingClientRect().height : 560;
+        minVal = 260;
+        maxVal = Math.max(520, Math.round(window.innerHeight * 0.84));
+      } else if (splitKey === "files") {
+        const container = h.parentElement;
+        const leftPane = h.previousElementSibling;
+        startVal = leftPane ? leftPane.getBoundingClientRect().width : 380;
+        minVal = 260;
+        const cW = container ? container.getBoundingClientRect().width : window.innerWidth;
+        maxVal = Math.max(360, Math.round(cW * 0.68));
+      }
+
+      h.classList.add("is-dragging");
+      document.body.classList.add(isHoriz ? "studio-resizing-row" : "studio-resizing-col");
+      if (pill) pill.textContent = `${Math.round(startVal)} px`;
+
+      try { h.setPointerCapture(ev.pointerId); } catch (_) {}
+
+      let rafPending = false;
+      let latestVal = startVal;
+
+      const applyLive = () => {
+        rafPending = false;
+        const clamped = Math.round(Math.max(minVal, Math.min(maxVal, latestVal)));
+        if (splitKey === "sidebar") FS_STATE.sizes[studioId].sidebar = clamped;
+        else if (splitKey === "dock") FS_STATE.sizes[studioId].dock = clamped;
+        else if (splitKey === "canvas-h") FS_STATE.sizes[studioId].canvasH = clamped;
+        else if (splitKey === "files") FS_STATE.sizes[studioId].files = clamped;
+        _applyStudioSizeVars(studioId);
+        if (pill) pill.textContent = `${clamped} px`;
+        // Live 60fps 3D viewer redraw while dragging (super smooth!)
+        if (studioId === "castep" && typeof renderCastep3DScene === "function") {
+          const pane = (typeof CASTEP_STUDIO_STATE !== "undefined" && CASTEP_STUDIO_STATE.activeStagePane) || "builder";
+          if (pane === "builder") renderCastep3DScene();
+        } else if (studioId === "vaspan" && window.VASPAN_APP?.state?.activeStagePane === "builder" && window.VASPAN_APP?.state?.viewer) {
+          window.VASPAN_APP.state.viewer.render();
+        }
+      };
+
+      const onMove = (mv) => {
+        latestVal = startVal + (isHoriz ? (mv.clientY - startY) : (mv.clientX - startX));
+        if (!rafPending) {
+          rafPending = true;
+          requestAnimationFrame(applyLive);
+        }
+      };
+
+      const onEnd = () => {
+        h.removeEventListener("pointermove", onMove);
+        h.removeEventListener("pointerup", onEnd);
+        h.removeEventListener("pointercancel", onEnd);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onEnd);
+        h.classList.remove("is-dragging");
+        document.body.classList.remove("studio-resizing-col", "studio-resizing-row");
+        _saveSizes();
+        _reflowActiveStudio(studioId);
+      };
+
+      h.addEventListener("pointermove", onMove);
+      h.addEventListener("pointerup", onEnd);
+      h.addEventListener("pointercancel", onEnd);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onEnd);
+    });
+
+    return h;
+  }
+
+  function _ensureSplitHandles(studioId) {
+    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const root = document.getElementById(`tab-${sid}`);
+    if (!root) return;
+
+    // 1) Main Workbench: Sidebar <-> Main Stage
+    const wb = root.querySelector(".castep-studio-workbench");
+    const sb = wb ? wb.querySelector(":scope > .castep-jobs-sidebar") : null;
+    if (wb && sb && !wb.querySelector(':scope > .studio-split-handle[data-split="sidebar"]')) {
+      sb.insertAdjacentElement("afterend", _createSplitHandle(sid, "sidebar", "v", "Sidebar"));
+    }
+
+    // 2) 3D Structure View: VESTA Left Dock <-> 3D Viewport
+    const vestaBody = root.querySelector(".vesta-workspace-body");
+    const leftDock = vestaBody ? vestaBody.querySelector(":scope > .vesta-left-dock") : null;
+    if (vestaBody && leftDock && !vestaBody.querySelector(':scope > .studio-split-handle[data-split="dock"]')) {
+      leftDock.insertAdjacentElement("afterend", _createSplitHandle(sid, "dock", "v", "3D Controls Dock"));
+    }
+
+    // 3) 3D Viewport Height: 3D Canvas <-> Bottom Console / Coords
+    const vpCol = root.querySelector(".vesta-main-viewport-col");
+    const cvWrap = vpCol ? vpCol.querySelector(":scope > .vesta-3d-canvas-wrap") : null;
+    if (vpCol && cvWrap && !vpCol.querySelector(':scope > .studio-split-handle[data-split="canvas-h"]')) {
+      cvWrap.insertAdjacentElement("afterend", _createSplitHandle(sid, "canvas-h", "h", "3D Viewport Height"));
+    }
+
+    // 4) Input / Files Split (CastAn .castep-files-grid & VaspAn .vaspan-input-layout)
+    const filesGrid = root.querySelector(sid === "castep" ? ".castep-files-grid" : ".vaspan-input-layout");
+    if (filesGrid && filesGrid.children.length >= 2 && !filesGrid.querySelector(':scope > .studio-split-handle[data-split="files"]')) {
+      filesGrid.children[0].insertAdjacentElement("afterend", _createSplitHandle(sid, "files", "v", "Input & Files Pane"));
+    }
+
+    _applyStudioSizeVars(sid);
+  }
+
+  function setSplitSize(studioId, splitKey, pxVal) {
+    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    const val = Number(pxVal);
+    if (!Number.isFinite(val)) return;
+    if (splitKey === "sidebar") FS_STATE.sizes[sid].sidebar = Math.round(Math.max(185, Math.min(620, val)));
+    else if (splitKey === "dock") FS_STATE.sizes[sid].dock = Math.round(Math.max(195, Math.min(480, val)));
+    else if (splitKey === "canvas-h") FS_STATE.sizes[sid].canvasH = Math.round(Math.max(260, Math.min(1200, val)));
+    else if (splitKey === "files") FS_STATE.sizes[sid].files = Math.round(Math.max(260, Math.min(900, val)));
+    _applyStudioSizeVars(sid);
+    _saveSizes();
+    _reflowActiveStudio(sid);
+  }
+
+  function resetSplitSize(studioId, splitKey) {
+    const sid = studioId === "vaspan" ? "vaspan" : "castep";
+    if (!splitKey) {
+      FS_STATE.sizes[sid] = { ...FS_DEFAULTS[sid] };
+    } else if (splitKey === "sidebar") {
+      FS_STATE.sizes[sid].sidebar = FS_DEFAULTS[sid].sidebar;
+    } else if (splitKey === "dock") {
+      FS_STATE.sizes[sid].dock = FS_DEFAULTS[sid].dock;
+    } else if (splitKey === "canvas-h") {
+      FS_STATE.sizes[sid].canvasH = null;
+    } else if (splitKey === "files") {
+      FS_STATE.sizes[sid].files = FS_DEFAULTS[sid].files;
+    }
+    _applyStudioSizeVars(sid);
+    _saveSizes();
+    _reflowActiveStudio(sid);
+  }
 
   function _syncControls() {
     ["castep", "vaspan"].forEach((sid) => {
@@ -1220,6 +1463,7 @@ document.addEventListener("keydown", (ev) => {
       FS_STATE.savedScrollY = window.scrollY || 0;
     }
     FS_STATE.activeStudio = sid;
+    _ensureSplitHandles(sid);
     document.body.classList.add("studio-fullscreen-mode");
     document.body.classList.toggle("studio-fs-castep", sid === "castep");
     document.body.classList.toggle("studio-fs-vaspan", sid === "vaspan");
@@ -1320,6 +1564,9 @@ document.addEventListener("keydown", (ev) => {
     toggleSidebar,
     toggleKpi,
     toggleNativeFullscreen,
+    setSplitSize,
+    resetSplitSize,
+    ensureSplitHandles: _ensureSplitHandles,
     isActive: (sid) => (sid ? FS_STATE.activeStudio === sid : Boolean(FS_STATE.activeStudio)),
     getActiveStudio: () => FS_STATE.activeStudio,
     syncControls: _syncControls,
