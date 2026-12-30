@@ -2361,11 +2361,153 @@
     `;
   }
 
+  function loadFromTutorialLesson(payload = {}) {
+    const S = global.VASPAN_STRUCT;
+    if (!S) {
+      toast("VaspAn Structure Engine is not ready yet.", "error");
+      return false;
+    }
+    if (!STATE.initialized) initVaspAnTab();
+    stopTrajPlayback();
+
+    const poscarTxt = String(payload.poscar || "").trim();
+    const incarTxt = String(payload.incar || "").trim();
+    const kpointsTxt = String(payload.kpoints || "").trim();
+    const potcarTxt = String(payload.potcarScript || "").trim();
+
+    let struct = STATE.struct;
+    if (poscarTxt) {
+      try {
+        struct = S.parseAnyStructure(poscarTxt, "POSCAR");
+      } catch (err) {
+        appendLog(`⚠️ Tutorial POSCAR parse note: ${err.message}`);
+      }
+    }
+
+    // Build reactive config synced with the lesson's INCAR & KPOINTS
+    const cfg = makeDefaultConfig();
+    cfg.SYSTEM = payload.title || (struct ? S.getSpeciesSummary(struct).formula : "VASP Tutorial Lesson");
+    if (payload.preset && PRESETS[payload.preset]) {
+      cfg.preset = payload.preset;
+      PRESETS[payload.preset].apply(cfg, struct ? S.analyzeStructure(struct) : null);
+    }
+
+    // Parse key = value pairs from INCAR text into reactive config fields
+    if (incarTxt) {
+      const boolSet = new Set(["LWAVE", "LCHARG", "LVTOT", "LVHAR", "LNONCOLLINEAR", "LSORBIT", "GGA_COMPAT", "LDAU", "LDIPOL", "LHFCALC", "LOPTICS", "LCALCPOL"]);
+      const numSet = new Set(["ISTART", "ICHARG", "ENCUT", "NELM", "ISMEAR", "SIGMA", "ISYM", "NEDOS", "LORBIT", "ISPIN", "LDAUTYPE", "LMAXMIX", "IVDW", "EFIELD", "IDIPOL", "HFSCREEN", "AEXX", "TIME", "CSHIFT", "IBRION", "ISIF", "NSW", "EDIFFG", "POTIM", "TEBEG", "TEEND", "SMASS", "MDALGO", "NFREE", "NCORE", "KPAR"]);
+      const strSet = new Set(["SYSTEM", "PREC", "ALGO", "EDIFF", "LREAL", "SAXIS", "DIPOL", "PRECFOCK"]);
+      incarTxt.split(/\r?\n/).forEach(line => {
+        const clean = line.split(/[#;!]/)[0].trim();
+        if (!clean || !clean.includes("=")) return;
+        const idx = clean.indexOf("=");
+        const k = clean.slice(0, idx).trim().toUpperCase();
+        const v = clean.slice(idx + 1).trim();
+        if (!k || !v) return;
+        if (boolSet.has(k)) {
+          cfg[k] = /^(\.true\.|t|true|1)$/i.test(v);
+        } else if (numSet.has(k)) {
+          const n = parseFloat(v);
+          if (Number.isFinite(n)) cfg[k] = n;
+        } else if (strSet.has(k)) {
+          cfg[k] = v;
+        }
+      });
+    }
+
+    // Parse KPOINTS text (Gamma / Monkhorst-Pack / Line-mode)
+    if (kpointsTxt) {
+      const kLines = kpointsTxt.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (kLines.length >= 4) {
+        const modeLine = kLines[2].toLowerCase();
+        if (modeLine.startsWith("l")) {
+          cfg.kMode = "line";
+          const nPts = parseInt(kLines[1], 10);
+          if (Number.isFinite(nPts) && nPts > 0) cfg.kLinePts = nPts;
+        } else {
+          cfg.kMode = modeLine.startsWith("m") ? "mp" : "gamma";
+          const nums = kLines[3].split(/\s+/).map(x => parseInt(x, 10)).filter(n => Number.isFinite(n) && n > 0);
+          if (nums.length >= 3) cfg.kMesh = [nums[0], nums[1], nums[2]];
+        }
+      }
+    }
+
+    if (payload.configOverrides && typeof payload.configOverrides === "object") {
+      Object.assign(cfg, payload.configOverrides);
+    }
+
+    STATE.config = cfg;
+
+    // Bundle exact raw tutorial files so Raw Loaded tab & .zip export match 1:1
+    const rawFiles = {};
+    if (incarTxt) rawFiles["INCAR"] = incarTxt;
+    if (poscarTxt) rawFiles["POSCAR"] = poscarTxt;
+    if (kpointsTxt) rawFiles["KPOINTS"] = kpointsTxt;
+    if (potcarTxt) rawFiles["make_potcar.sh"] = potcarTxt;
+    if (payload.extraFiles && typeof payload.extraFiles === "object") {
+      Object.entries(payload.extraFiles).forEach(([fn, content]) => {
+        if (content) rawFiles[fn] = String(content);
+      });
+    }
+
+    const sp = struct ? S.getSpeciesSummary(struct) : { formula: "Tutorial" };
+    const runId = `tut_${payload.lessonId || Date.now().toString(36)}`;
+    const ds = {
+      id: runId,
+      isDemo: false,
+      isTutorial: true,
+      name: `Tutorial: ${payload.shortTitle || payload.title || sp.formula}`,
+      relPath: payload.lessonId || "vasp-tutorial",
+      formula: sp.formula,
+      struct,
+      efermi: 0,
+      convergence: { scfSteps: [], ionicSteps: [], maxForces: [], finalE0: null, finalMag: null },
+      outcar: null,
+      band: null,
+      dos: null,
+      optics: null,
+      locpot: null,
+      bader: null,
+      chgdiff: null,
+      elf: null,
+      phonon: null,
+      eos: STATE.dataset?.eos || null,
+      neb: STATE.dataset?.neb || null,
+      aimd: null,
+      files: rawFiles
+    };
+
+    STATE.dataset = ds;
+    STATE.origStruct = struct ? S.cloneStruct(struct) : null;
+    STATE.undoStack = [];
+    STATE.redoStack = [];
+    const existingIdx = STATE.loadedRuns.findIndex(r => r.id === runId);
+    if (existingIdx >= 0) STATE.loadedRuns[existingIdx] = { id: runId, name: ds.name, relPath: ds.relPath, dataset: ds };
+    else STATE.loadedRuns.unshift({ id: runId, name: ds.name, relPath: ds.relPath, dataset: ds });
+
+    if (struct) {
+      commitStructure(struct, `📘 Loaded VASP Tutorial lesson "${payload.title || sp.formula}" (${struct.atoms.length} atoms) into 3D View & 4-File Input Studio.`, { fit: true, skipUndo: true });
+    }
+    renderInputControls();
+    refreshAllOutputs();
+    renderRunsSidebar();
+    updateStatusPill(`Tutorial Loaded • ${payload.shortTitle || sp.formula}`, "#b45309");
+
+    // Open Input & Files pane (or Builder if explicitly requested) and show exact INCAR
+    const targetPane = payload.targetPane || "input";
+    STATE.activeCodeTab = "INCAR";
+    switchStagePane(targetPane);
+    renderCodePreview();
+    toast(`⚡ Loaded "${payload.title || sp.formula}" into VaspAn Studio (3D Structure + 4-File Input & Linter ready)!`, "success");
+    return true;
+  }
+
   // ---------- Public Controller API (VASPAN_APP + Backward-Compatible VASPAN_STUDIO) ----------
   const APP = {
     state: STATE,
     loadDemo,
     loadFolderFilesIntoWorkbench,
+    loadFromTutorialLesson,
     handleFilesImport,
     handleChdiffPartUpload,
     switchSidebarMode,

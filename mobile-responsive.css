@@ -1327,6 +1327,45 @@
     gap: 12px !important;
   }
 
+  /* VASP Tutorial Hub (v419) — Collapsible Sidebar & Single-Column Reader on Mobile */
+  .vtut-mob-sb-btn {
+    display: inline-flex !important;
+  }
+  .vtut-3pane {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+  .vtut-sidebar {
+    display: none !important;
+    position: static !important;
+    max-height: 420px !important;
+  }
+  .vtut-3pane.mob-sb-open .vtut-sidebar {
+    display: flex !important;
+  }
+  .vtut-rail {
+    display: none !important;
+  }
+  .vtut-main {
+    padding: 14px 13px 20px !important;
+  }
+  .vtut-lesson-title {
+    font-size: 18px !important;
+  }
+  .vtut-info-grid,
+  .vtut-rm-grid,
+  .vtut-quiz-opts,
+  .vtut-pager {
+    grid-template-columns: 1fr !important;
+  }
+  .vtut-tb-controls {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+  .vtut-search-box {
+    max-width: none !important;
+  }
+
   /* General Table Horizontal Scroll Safety Across All Tabs */
   .table-responsive,
   .data-table-wrap,

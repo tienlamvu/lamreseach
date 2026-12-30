@@ -120,6 +120,10 @@ const TAB_TITLES = {
     "VaspAn — VASP DFT Input Studio, 3D Structure Engineer & Post-Processing",
     "Interactive 3D crystal builder, reactive 4-file INCAR / POSCAR / KPOINTS / POTCAR generator, pre-flight linter & VASP analysis suite"
   ],
+  "vasp-tutorial": [
+    "VASP Tutorial Hub — Complete Curriculum & Applied Lab Workflows",
+    "Interactive VASP 6.x tutorials, ready-to-run 4-file input packs, INCAR tag reference, VaspAn Studio bridge & concept checks"
+  ],
   "tight-binding": [
     "Tight-Binding Suite — LCAO, Slater–Koster & Electronic Topology",
     "Client-side Web Worker Bloch Hamiltonian solver for 12 curated models, custom crystal SK builders, spin-valley fat-bands, 2D/3D BZ dispersion & DOS"
@@ -291,7 +295,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "tight-binding", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "vasp-tutorial", "tight-binding", "weekly-report", "manuscript", "toolkit", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -306,6 +310,7 @@ const TAB_META = {
   "xrd": ["📡", "X-ray diffraction"],
   "mae": ["🧲", "Magnetic Anisotropy Energy"],
   "vaspan": ["⚡", "VaspAn (VASP Suite)"],
+  "vasp-tutorial": ["📘", "VASP Tutorial"],
   "tight-binding": ["🕸️", "Tight-Binding"],
   "weekly-report": ["📽️", "Weekly Report"],
   "manuscript": ["🎯", "Journal Finder & Plag"],
@@ -360,6 +365,7 @@ const TAB_GROUP_MAP = {
   "xrd": "computation",
   "mae": "computation",
   "vaspan": "computation",
+  "vasp-tutorial": "computation",
   "tight-binding": "computation",
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
@@ -379,6 +385,7 @@ const TAB_URL_SLUGS = {
   "xrd": "computation/other-tools/x-ray-diffraction",
   "mae": "computation/other-tools/magnetic-anisotropy-energy",
   "vaspan": "computation/vaspan",
+  "vasp-tutorial": "computation/vasp-tutorial",
   "tight-binding": "computation/tight-binding",
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
@@ -537,6 +544,12 @@ const TAB_SLUG_TO_ID = (() => {
     "computation/vasp": "vaspan",
     "computation/vasp/vaspan": "vaspan",
     "computation/vaspan": "vaspan",
+    "vasp-tutorial": "vasp-tutorial",
+    "vasp-tutorials": "vasp-tutorial",
+    "vasptutorial": "vasp-tutorial",
+    "computation/vasp-tutorial": "vasp-tutorial",
+    "computation/vasp/tutorial": "vasp-tutorial",
+    "computation/vasp/vasp-tutorial": "vasp-tutorial",
     "tight-binding": "tight-binding",
     "tightbinding": "tight-binding",
     "tb": "tight-binding",
@@ -667,6 +680,7 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "xrd": "X-ray Diffraction",
     "mae": "Magnetic Anisotropy Energy",
     "vaspan": "VaspAn — VASP Suite",
+    "vasp-tutorial": "VASP Tutorial Hub",
     "tight-binding": "Tight-Binding Suite",
     "weekly-report": "Weekly Report",
     "manuscript": "Journal & Plagiarism",
@@ -781,6 +795,7 @@ function syncUrlWithTab(tabId, opts = {}) {
     urlObj.searchParams.delete("sub");
     urlObj.searchParams.delete("tool");
     if (tabId !== "dft-theory") urlObj.searchParams.delete("lecture");
+    if (tabId !== "vasp-tutorial") urlObj.searchParams.delete("lesson");
     if (tabId !== "structures") {
       urlObj.searchParams.delete("structure");
       urlObj.searchParams.delete("struct");
@@ -910,6 +925,7 @@ function resolveInitialTabFromUrl() {
     if (params.get("article")) return "news";
     if (extractStructureTokenFromUrl()) return "structures";
     if (params.get("lecture") || params.get("lec")) return "dft-theory";
+    if (params.get("lesson")) return "vasp-tutorial";
     const qTab = params.get("tab");
     if (qTab) {
       const resolved = resolveTabIdFromSlug(qTab);
@@ -1196,6 +1212,11 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof initMaeAnalyzerTab === "function") initMaeAnalyzerTab();
   } else if (tabId === "vaspan") {
     if (typeof initVaspAnTab === "function") initVaspAnTab();
+  } else if (tabId === "vasp-tutorial") {
+    if (typeof initVaspTutorialTab === "function") {
+      const lParam = new URLSearchParams(window.location.search).get("lesson") || undefined;
+      initVaspTutorialTab(lParam);
+    }
   } else if (tabId === "tight-binding") {
     if (typeof initTightBindingTab === "function") initTightBindingTab();
   } else if (tabId === "toolkit") {
