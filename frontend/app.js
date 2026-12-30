@@ -184,19 +184,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   startLiveClock();
   initAuthSession();
   if (typeof initIdleAutoLogout === "function") initIdleAutoLogout();
-  initCifDropZone();
-  if (typeof initPlagDropZone === "function") initPlagDropZone();
-  if (typeof initDiffDropZones === "function") initDiffDropZones();
 
-  if (typeof renderPeriodicTable === "function") renderPeriodicTable();
-  if (typeof inspectElement === "function") inspectElement(3);
-  if (typeof renderPrecursorInputs === "function") renderPrecursorInputs();
-  if (typeof runStoichiometryCalc === "function") runStoichiometryCalc();
-  if (typeof updateEnergyConverter === "function") updateEnergyConverter("ev");
-  if (typeof updateBragg === "function") updateBragg("twotheta");
-  if (typeof initPeriodicStudio === "function") initPeriodicStudio();
-
-  // Apply initial tab immediately from URL (?tab=..., ?structure=..., ?lecture=..., ?article=...) to prevent flash
+  // 1) Activate target route tab IMMEDIATELY before any heavy hidden-tab DOM builders run!
   if (window.AccessControl && typeof window.AccessControl.applyAccessControlToUi === "function") {
     window.AccessControl.applyAccessControlToUi();
   }
@@ -205,6 +194,28 @@ document.addEventListener("DOMContentLoaded", async () => {
     switchTab(earlyRouteTab, null, { skipUrlSync: true });
   } else if (!earlyRouteTab && window.AccessControl && !window.AccessControl.canAccessModule("dashboard")) {
     switchTab(window.AccessControl.getDefaultPublicLandingTab(), null, { skipUrlSync: true });
+  } else if (typeof clearBootTabOverride === "function") {
+    clearBootTabOverride();
+  }
+
+  // 2) Initialize off-screen toolkit/dropzone widgets immediately only if active tab is toolkit,
+  //    otherwise defer to next frame so the active tab paints & becomes interactive with zero lag!
+  const runAuxiliaryInits = () => {
+    initCifDropZone();
+    if (typeof initPlagDropZone === "function") initPlagDropZone();
+    if (typeof initDiffDropZones === "function") initDiffDropZones();
+    if (typeof renderPeriodicTable === "function") renderPeriodicTable();
+    if (typeof inspectElement === "function") inspectElement(3);
+    if (typeof renderPrecursorInputs === "function") renderPrecursorInputs();
+    if (typeof runStoichiometryCalc === "function") runStoichiometryCalc();
+    if (typeof updateEnergyConverter === "function") updateEnergyConverter("ev");
+    if (typeof updateBragg === "function") updateBragg("twotheta");
+    if (typeof initPeriodicStudio === "function") initPeriodicStudio();
+  };
+  if (earlyRouteTab === "toolkit") {
+    runAuxiliaryInits();
+  } else {
+    setTimeout(runAuxiliaryInits, 0);
   }
 
   await loadAllData();
@@ -214,7 +225,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       window.AccessControl.reconcileActiveRouteWithPolicy();
     }
   }
-  if (typeof initPeriodicStudio === "function") initPeriodicStudio();
   await autofillReportFromDatabase(true);
 
   handleAppRouteFromUrl({ isInitial: true });
@@ -1649,7 +1659,17 @@ document.addEventListener("keydown", (ev) => {
   };
 })();
 
+function clearBootTabOverride() {
+  try {
+    document.getElementById("boot-tab-style")?.remove();
+    delete document.documentElement.dataset.bootTab;
+    window.__BOOT_TAB_ID = null;
+  } catch (_) {}
+}
+window.clearBootTabOverride = clearBootTabOverride;
+
 function switchTab(tabId, btnEl, opts = {}) {
+  clearBootTabOverride();
   if (window.StudioFullscreen && window.StudioFullscreen.isActive() && tabId !== window.StudioFullscreen.getActiveStudio()) {
     window.StudioFullscreen.exit({ silent: true, skipScrollRestore: true });
   }
@@ -19497,6 +19517,12 @@ async function deleteScheduleItem(id) {
 // ============================================================================
 
 async function loadAllData() {
+  const host = (window.location.hostname || "").toLowerCase();
+  if (host.endsWith("github.io") || window.location.protocol === "file:") {
+    STATIC_MODE = true;
+    await loadStaticFallbackData();
+    return;
+  }
   try {
     const dashProbe = await fetch("/api/dashboard");
     if (!dashProbe.ok) throw new Error("Static fallback");
@@ -19608,10 +19634,18 @@ async function loadAllData() {
 async function loadStaticFallbackData() {
   let loadedFromDataJson = false;
 
-  // 1. Cross-device universal database: try fetching data.json from repository
+  // 1. Cross-device universal database: reuse <head> t=0ms prefetch (with ETag 304 support!) or fetch cleanly
   try {
-    const dataResp = await fetch(`data.json?v=${Date.now()}`);
-    if (dataResp.ok) {
+    let dataResp = null;
+    if (window.__PREFETCH_DATA_JSON_PROMISE) {
+      const p = window.__PREFETCH_DATA_JSON_PROMISE;
+      window.__PREFETCH_DATA_JSON_PROMISE = null;
+      dataResp = await p;
+    }
+    if (!dataResp || !dataResp.ok) {
+      dataResp = await fetch("data.json", { cache: "no-cache" });
+    }
+    if (dataResp && dataResp.ok) {
       const remoteData = await dataResp.json();
       if (remoteData && remoteData.users_registry) {
         ensureUsersRegistryInitialized(

@@ -18,14 +18,17 @@
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Merriweather:ital,wght@0,700;0,900;1,400;1,700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400;1,8..60,600&family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
     onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css';" />
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
     onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js';document.head.appendChild(s);"></script>
-  <!-- MathLive Visual PowerPoint-Style Equation Editor (for Weekly Report Slide Studio) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mathlive@0.101.2/dist/mathlive-static.css" />
+  <!-- MathLive Visual PowerPoint-Style Equation Editor (non-blocking load for Weekly Report Slide Studio) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mathlive@0.101.2/dist/mathlive-static.css"
+    media="print" onload="this.media='all'" />
   <script defer src="https://cdn.jsdelivr.net/npm/mathlive@0.101.2/dist/mathlive.min.js"
     onerror="var s=document.createElement('script');s.src='https://unpkg.com/mathlive/dist/mathlive.min.js';document.head.appendChild(s);"></script>
   <!-- Google Identity Services for OAuth 2.0 Sign-In & Google Calendar API -->
@@ -33,17 +36,101 @@
   <!-- Client-side PptxGenJS fallback when hosted on GitHub Pages -->
   <script src="https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" async></script>
   <!-- Client-side Mammoth.js for Word (.docx) extraction on GitHub Pages -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <!-- Client-side PDF.js for PDF text extraction on GitHub Pages -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Client-side html2pdf.js for Academic Plagiarism PDF Report generation -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <!-- Client-side docx@8.5.0 for genuine OOXML Microsoft Word (.docx) Cover Letter generation -->
-  <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"
+  <script defer src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"
     onerror="var s=document.createElement('script');s.src='https://unpkg.com/docx@8.5.0/build/index.umd.js';document.head.appendChild(s);"></script>
   <!-- Client-side pdf-lib@1.17.1 for genuine client-side PDF editing, annotations, forms, merging, splitting & cropping -->
   <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"
     onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';document.head.appendChild(s);"></script>
+  <!-- Zero-Flash Pre-Paint Route Bootstrap & Early Parallel data.json Prefetch (v431) -->
+  <script>
+    (function () {
+      try {
+        var SLUGS = {
+          "dashboard":"dashboard","home":"dashboard",
+          "dft-theory":"dft-theory","dft":"dft-theory","theory":"dft-theory","theory-tools":"dft-theory","theory-tools/dft-theory":"dft-theory",
+          "news":"news","updates":"news","news-schedule/news":"news","articles":"news",
+          "literature":"literature","references":"literature","refs":"literature","ref":"literature","research":"literature","research/references":"literature",
+          "calendar":"calendar","schedule":"calendar","news-schedule/calendar":"calendar",
+          "structures":"structures","crystals":"structures","crystal":"structures","crystal-structures":"structures","computation/structures":"structures","computation/crystal-structures":"structures",
+          "castep":"castep","computation":"castep","data-analysis":"castep","analysis":"castep","data":"castep","computation/data-analysis":"castep",
+          "post-data":"post-data","postdata":"post-data","post-data-processing":"post-data","post-processing":"post-data","computation/post-data-processing":"post-data","computation/post-processing":"post-data",
+          "cif-batch":"post-data","interlayer-distances":"post-data","distances":"post-data","rashba-topology":"post-data","rashba":"post-data","spin-valley-splitting":"post-data","spin-valley":"post-data","valley":"post-data",
+          "polarization":"post-data","polarisation":"post-data","ferroelectric":"post-data","dipole":"post-data","polarization-dipole":"post-data",
+          "optics":"post-data","optical":"post-data","dielectric":"post-data","piezoelectric":"post-data","optics-dielectric":"post-data",
+          "formation":"post-data","formation-energy":"post-data","defect-formation":"post-data","strain":"post-data","strain-engineering":"post-data",
+          "xrd":"xrd","x-ray-diffraction":"xrd","xray-diffraction":"xrd","other-tools/x-ray-diffraction":"xrd","computation/other-tools/x-ray-diffraction":"xrd","computation/xrd":"xrd",
+          "mae":"mae","magnetic-anisotropy":"mae","magnetic-anisotropy-energy":"mae","other-tools/magnetic-anisotropy-energy":"mae","computation/other-tools/magnetic-anisotropy-energy":"mae","computation/mae":"mae",
+          "vaspan":"vaspan","vasp":"vaspan","computation/vasp":"vaspan","computation/vasp/vaspan":"vaspan","computation/vaspan":"vaspan",
+          "vasp-tutorial":"vasp-tutorial","vasp-tutorials":"vasp-tutorial","vasptutorial":"vasp-tutorial","computation/vasp-tutorial":"vasp-tutorial","computation/vasp/tutorial":"vasp-tutorial","computation/vasp/vasp-tutorial":"vasp-tutorial",
+          "tight-binding":"tight-binding","tightbinding":"tight-binding","tb":"tight-binding","lcao":"tight-binding","computation/tight-binding":"tight-binding","computation/tb":"tight-binding",
+          "weekly-report":"weekly-report","report":"weekly-report","research/weekly-report":"weekly-report",
+          "manuscript":"manuscript","journal":"manuscript","plagiarism":"manuscript","journal-plagiarism":"manuscript","research/journal-plagiarism":"manuscript",
+          "toolkit":"toolkit","periodic":"toolkit","periodic-table":"toolkit","theory-tools/periodic-table":"toolkit",
+          "extension-pdf":"extension-pdf","pdf-reader":"extension-pdf","pdf-converter":"extension-pdf","pdf":"extension-pdf","theory/pdf-reader":"extension-pdf","theory-tools/pdf-reader":"extension-pdf","theory-tools/extension/pdf-reader":"extension-pdf",
+          "scholar":"scholar","scholar-search":"scholar","research/scholar":"scholar",
+          "cv":"cv","academic-cv":"cv",
+          "profile":"profile"
+        };
+        function mapSlug(raw) {
+          var k = String(raw || "").trim().replace(/^\/+|\/+$/g, "").toLowerCase();
+          if (!k) return null;
+          if (SLUGS[k]) return SLUGS[k];
+          var parts = k.split("/");
+          if (parts.length > 1 && SLUGS[parts[parts.length - 1]]) return SLUGS[parts[parts.length - 1]];
+          return null;
+        }
+        var params = new URLSearchParams(window.location.search || "");
+        var bootTab = null;
+        if (params.get("article")) bootTab = "news";
+        else if (params.get("structure") || params.get("cif") || params.get("struct")) bootTab = "structures";
+        else if (params.get("lecture") || params.get("lec")) bootTab = "dft-theory";
+        else if (params.get("lesson")) bootTab = "vasp-tutorial";
+        else if (params.get("tab")) bootTab = mapSlug(params.get("tab"));
+        if (!bootTab && window.location.hash) {
+          var h = window.location.hash.replace(/^#/, "").split("?")[0];
+          bootTab = mapSlug(h) || mapSlug(h.split("/")[0]);
+        }
+        if (bootTab && bootTab !== "dashboard") {
+          window.__BOOT_TAB_ID = bootTab;
+          document.documentElement.dataset.bootTab = bootTab;
+          var loggedIn = false;
+          try {
+            var sRaw = localStorage.getItem("matsci_admin_session_v4") || localStorage.getItem("matsci_auth_session_v2") || localStorage.getItem("matsci_owner_session");
+            if (sRaw) { var sObj = JSON.parse(sRaw); loggedIn = Boolean(sObj && sObj.isLoggedIn); }
+          } catch (e) {}
+          var publicSafe = bootTab === "news" || bootTab === "cv";
+          if (!publicSafe && !loggedIn) {
+            try {
+              var polRaw = localStorage.getItem("matsci_public_access_policy_v1");
+              if (polRaw) {
+                var pol = JSON.parse(polRaw);
+                var tabModMap = { "dft-theory":"dft_theory","toolkit":"toolkit","extension-pdf":"extension_pdf","scholar":"scholar","literature":"literature","manuscript":"manuscript","weekly-report":"weekly_report","news":"news","calendar":"calendar","structures":"structures","castep":"castep","post-data":"post_data","xrd":"xrd","mae":"mae","vaspan":"vaspan","vasp-tutorial":"vasp_tutorial","tight-binding":"tight_binding","cv":"cv" };
+                var mk = tabModMap[bootTab];
+                if (mk && pol && pol[mk] === true) publicSafe = true;
+              }
+            } catch (e) {}
+          }
+          var st = document.createElement("style");
+          st.id = "boot-tab-style";
+          st.textContent =
+            "html[data-boot-tab]:not([data-boot-tab='dashboard']) #tab-dashboard{display:none!important;}" +
+            (loggedIn || publicSafe ? "html[data-boot-tab='" + bootTab + "'] #tab-" + bootTab + "{display:block!important;}" : "");
+          document.head.appendChild(st);
+        }
+        // Start fetching data.json at t=0ms in parallel with CSS/JS on static hosts (with ETag 304 support!)
+        var host = (window.location.hostname || "").toLowerCase();
+        if (host.endsWith("github.io") || window.location.protocol === "file:") {
+          window.__PREFETCH_DATA_JSON_PROMISE = fetch("data.json", { cache: "no-cache", priority: "high" }).catch(function () { return null; });
+        }
+      } catch (e) {}
+    })();
+  </script>
 </head>
 
 <body>
@@ -458,6 +545,38 @@
       </nav>
     </div>
   </header>
+  <script>
+    (function () {
+      var tabId = window.__BOOT_TAB_ID;
+      if (!tabId || tabId === "dashboard") return;
+      try {
+        var nav = document.getElementById("main-horizontal-nav");
+        if (nav) {
+          nav.querySelectorAll(".active").forEach(function (el) { el.classList.remove("active"); });
+          var item = nav.querySelector('[data-tab="' + tabId + '"]');
+          if (item) {
+            item.classList.add("active");
+            var sub = item.closest(".nav-submenu-wrap");
+            if (sub) { var st = sub.querySelector(":scope > .nav-drop-subtrigger"); if (st) st.classList.add("active"); }
+            var dd = item.closest(".nav-dropdown");
+            if (dd) { var gb = dd.querySelector(".nav-group-btn"); if (gb) gb.classList.add("active"); }
+          }
+        }
+        var sel = document.getElementById("mobile-tab-select");
+        if (sel) {
+          sel.value = tabId;
+          var opt = sel.options[sel.selectedIndex];
+          if (opt) {
+            var txt = opt.textContent.trim();
+            var sp = txt.indexOf(" ");
+            var icoEl = document.getElementById("mobile-nav-icon");
+            var titEl = document.getElementById("mobile-nav-title");
+            if (sp > 0 && icoEl && titEl) { icoEl.textContent = txt.slice(0, sp); titEl.textContent = txt.slice(sp + 1); }
+          }
+        }
+      } catch (e) {}
+    })();
+  </script>
 
   <!-- Main Workspace -->
   <div class="main-workspace">
@@ -16840,154 +16959,154 @@
     </div>
   </div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="cif_engine.js?v=253"
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script defer src="cif_engine.js?v=253"
     onerror="this.src='/static/cif_engine.js?v=253'"></script>
-  <script src="matsci_tools.js?v=399"
+  <script defer src="matsci_tools.js?v=399"
     onerror="this.src='/static/matsci_tools.js?v=399'"></script>
-  <script src="elementsData.js?v=357"
+  <script defer src="elementsData.js?v=357"
     onerror="this.src='/static/elementsData.js?v=357'"></script>
-  <script src="castep_tree_explorer.js?v=356"
+  <script defer src="castep_tree_explorer.js?v=356"
     onerror="this.src='/static/castep_tree_explorer.js?v=356'"></script>
-  <script src="vesta_strain_builder.js?v=354"
+  <script defer src="vesta_strain_builder.js?v=354"
     onerror="this.src='/static/vesta_strain_builder.js?v=354'"></script>
-  <script src="castep_aimd.js?v=374"
+  <script defer src="castep_aimd.js?v=374"
     onerror="this.src='/static/castep_aimd.js?v=374'"></script>
-  <script src="castep_phonon.js?v=364"
+  <script defer src="castep_phonon.js?v=364"
     onerror="this.src='/static/castep_phonon.js?v=364'"></script>
-  <script src="post_data.js?v=364"
+  <script defer src="post_data.js?v=364"
     onerror="this.src='/static/post_data.js?v=364'"></script>
-  <script src="wannier90_berry.js?v=312"
+  <script defer src="wannier90_berry.js?v=312"
     onerror="this.src='/static/wannier90_berry.js?v=312'"></script>
-  <script src="topo_rashba.js?v=367"
+  <script defer src="topo_rashba.js?v=367"
     onerror="this.src='/static/topo_rashba.js?v=367'"></script>
-  <script src="spin_valley.js?v=367"
+  <script defer src="spin_valley.js?v=367"
     onerror="this.src='/static/spin_valley.js?v=367'"></script>
-  <script src="potential_polar.js?v=364"
+  <script defer src="potential_polar.js?v=364"
     onerror="this.src='/static/potential_polar.js?v=364'"></script>
-  <script src="cineb_analyzer.js?v=364"
+  <script defer src="cineb_analyzer.js?v=364"
     onerror="this.src='/static/cineb_analyzer.js?v=364'"></script>
-  <script src="optics_sweep.js?v=364"
+  <script defer src="optics_sweep.js?v=364"
     onerror="this.src='/static/optics_sweep.js?v=364'"></script>
-  <script src="formation_energy.js?v=381"
+  <script defer src="formation_energy.js?v=381"
     onerror="this.src='/static/formation_energy.js?v=381'"></script>
-  <script src="strain_analyzer.js?v=381"
+  <script defer src="strain_analyzer.js?v=381"
     onerror="this.src='/static/strain_analyzer.js?v=381'"></script>
-  <script src="xrd_scattering_data.js?v=380"
+  <script defer src="xrd_scattering_data.js?v=380"
     onerror="this.src='/static/xrd_scattering_data.js?v=380'"></script>
-  <script src="xrd_standards.js?v=380"
+  <script defer src="xrd_standards.js?v=380"
     onerror="this.src='/static/xrd_standards.js?v=380'"></script>
-  <script src="xrd_physics_worker.js?v=380"
+  <script defer src="xrd_physics_worker.js?v=380"
     onerror="this.src='/static/xrd_physics_worker.js?v=380'"></script>
-  <script src="xrd_simulator.js?v=380"
+  <script defer src="xrd_simulator.js?v=380"
     onerror="this.src='/static/xrd_simulator.js?v=380'"></script>
-  <script src="mae_analyzer.js?v=364"
+  <script defer src="mae_analyzer.js?v=364"
     onerror="this.src='/static/mae_analyzer.js?v=364'"></script>
-  <script src="vaspan_paw_data.js?v=398"
+  <script defer src="vaspan_paw_data.js?v=398"
     onerror="this.src='/static/vaspan_paw_data.js?v=398'"></script>
-  <script src="vaspan_structure.js?v=395"
+  <script defer src="vaspan_structure.js?v=395"
     onerror="this.src='/static/vaspan_structure.js?v=395'"></script>
-  <script src="vaspan_parsers.js?v=395"
+  <script defer src="vaspan_parsers.js?v=395"
     onerror="this.src='/static/vaspan_parsers.js?v=395'"></script>
-  <script src="vaspan_tree_explorer.js?v=400"
+  <script defer src="vaspan_tree_explorer.js?v=400"
     onerror="this.src='/static/vaspan_tree_explorer.js?v=400'"></script>
-  <script src="vaspan_terminal.js?v=426"
+  <script defer src="vaspan_terminal.js?v=426"
     onerror="this.src='/static/vaspan_terminal.js?v=426'"></script>
-  <script src="vaspan_viewer3d.js?v=399"
+  <script defer src="vaspan_viewer3d.js?v=399"
     onerror="this.src='/static/vaspan_viewer3d.js?v=399'"></script>
-  <script src="vaspan_plots.js?v=395"
+  <script defer src="vaspan_plots.js?v=395"
     onerror="this.src='/static/vaspan_plots.js?v=395'"></script>
-  <script src="vaspan_analysis_ui.js?v=395"
+  <script defer src="vaspan_analysis_ui.js?v=395"
     onerror="this.src='/static/vaspan_analysis_ui.js?v=395'"></script>
-  <script src="vaspan_input_studio.js?v=422"
+  <script defer src="vaspan_input_studio.js?v=422"
     onerror="this.src='/static/vaspan_input_studio.js?v=422'"></script>
-  <script src="vaspTagDictionary.js?v=420"
+  <script defer src="vaspTagDictionary.js?v=420"
     onerror="this.src='/static/vaspTagDictionary.js?v=420'"></script>
-  <script src="vaspTutorialDataPart1.js?v=421"
+  <script defer src="vaspTutorialDataPart1.js?v=421"
     onerror="this.src='/static/vaspTutorialDataPart1.js?v=421'"></script>
-  <script src="vaspTutorialDataPart2.js?v=421"
+  <script defer src="vaspTutorialDataPart2.js?v=421"
     onerror="this.src='/static/vaspTutorialDataPart2.js?v=421'"></script>
-  <script src="vaspTutorialLabCh18.js?v=421"
+  <script defer src="vaspTutorialLabCh18.js?v=421"
     onerror="this.src='/static/vaspTutorialLabCh18.js?v=421'"></script>
-  <script src="VaspTutorialView.js?v=421"
+  <script defer src="VaspTutorialView.js?v=421"
     onerror="this.src='/static/VaspTutorialView.js?v=421'"></script>
-  <script src="tb_physics_core.js?v=414"
+  <script defer src="tb_physics_core.js?v=414"
     onerror="this.src='/static/tb_physics_core.js?v=414'"></script>
-  <script src="tb_models.js?v=414"
+  <script defer src="tb_models.js?v=414"
     onerror="this.src='/static/tb_models.js?v=414'"></script>
-  <script src="tb_plots.js?v=414"
+  <script defer src="tb_plots.js?v=414"
     onerror="this.src='/static/tb_plots.js?v=414'"></script>
-  <script src="tb_studio.js?v=414"
+  <script defer src="tb_studio.js?v=414"
     onerror="this.src='/static/tb_studio.js?v=414'"></script>
-  <script src="calc_suite.js?v=357"
+  <script defer src="calc_suite.js?v=357"
     onerror="this.src='/static/calc_suite.js?v=357'"></script>
-  <script src="periodic_studio.js?v=357"
+  <script defer src="periodic_studio.js?v=357"
     onerror="this.src='/static/periodic_studio.js?v=357'"></script>
-  <script src="pdfReaderCore.js?v=429"
+  <script defer src="pdfReaderCore.js?v=429"
     onerror="this.src='/static/pdfReaderCore.js?v=429'"></script>
-  <script src="pdfTextEditor.js?v=429"
+  <script defer src="pdfTextEditor.js?v=429"
     onerror="this.src='/static/pdfTextEditor.js?v=429'"></script>
-  <script src="pdfAnnotator.js?v=429"
+  <script defer src="pdfAnnotator.js?v=429"
     onerror="this.src='/static/pdfAnnotator.js?v=429'"></script>
-  <script src="pdfPageToolbox.js?v=429"
+  <script defer src="pdfPageToolbox.js?v=429"
     onerror="this.src='/static/pdfPageToolbox.js?v=429'"></script>
-  <script src="pdfConverterEngine.js?v=429"
+  <script defer src="pdfConverterEngine.js?v=429"
     onerror="this.src='/static/pdfConverterEngine.js?v=429'"></script>
-  <script src="pdfOcrWorker.js?v=429"
+  <script defer src="pdfOcrWorker.js?v=429"
     onerror="this.src='/static/pdfOcrWorker.js?v=429'"></script>
-  <script src="pdfPhase2Ui.js?v=429"
+  <script defer src="pdfPhase2Ui.js?v=429"
     onerror="this.src='/static/pdfPhase2Ui.js?v=429'"></script>
-  <script src="PdfExtensionStudio.js?v=429"
+  <script defer src="PdfExtensionStudio.js?v=429"
     onerror="this.src='/static/PdfExtensionStudio.js?v=429'"></script>
-  <script src="scholar_service.js?v=368"
+  <script defer src="scholar_service.js?v=368"
     onerror="this.src='/static/scholar_service.js?v=368'"></script>
-  <script src="scholar_ui.js?v=368"
+  <script defer src="scholar_ui.js?v=368"
     onerror="this.src='/static/scholar_ui.js?v=368'"></script>
-  <script src="plagiarism_doc_parser.js?v=382"
+  <script defer src="plagiarism_doc_parser.js?v=382"
     onerror="this.src='/static/plagiarism_doc_parser.js?v=382'"></script>
-  <script src="plagiarism_corpus_scanner.js?v=382"
+  <script defer src="plagiarism_corpus_scanner.js?v=382"
     onerror="this.src='/static/plagiarism_corpus_scanner.js?v=382'"></script>
-  <script src="plagiarism_report_exporter.js?v=382"
+  <script defer src="plagiarism_report_exporter.js?v=382"
     onerror="this.src='/static/plagiarism_report_exporter.js?v=382'"></script>
-  <script src="plagiarism_studio.js?v=414"
+  <script defer src="plagiarism_studio.js?v=414"
     onerror="this.src='/static/plagiarism_studio.js?v=414'"></script>
-  <script src="dft_theory.js?v=414"
+  <script defer src="dft_theory.js?v=414"
     onerror="this.src='/static/dft_theory.js?v=414'"></script>
-  <script src="cv_studio.js?v=335"
+  <script defer src="cv_studio.js?v=335"
     onerror="this.src='/static/cv_studio.js?v=335'"></script>
-  <script src="dashboard_studio.js?v=381"
+  <script defer src="dashboard_studio.js?v=381"
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
-  <script src="weekly_report_studio.js?v=430"
+  <script defer src="weekly_report_studio.js?v=430"
     onerror="this.src='/static/weekly_report_studio.js?v=430'"></script>
-  <script src="app.js?v=429" onerror="this.src='/static/app.js?v=429'"></script>
-  <script src="user_rbac_engine.js?v=427" onerror="this.src='/static/user_rbac_engine.js?v=427'"></script>
-  <script src="accessControl.js?v=427" onerror="this.src='/static/accessControl.js?v=427'"></script>
-  <script src="user_manager_pro.js?v=427" onerror="this.src='/static/user_manager_pro.js?v=427'"></script>
-  <script src="journals_catalog.js?v=375"
+  <script defer src="app.js?v=431" onerror="this.src='/static/app.js?v=431'"></script>
+  <script defer src="user_rbac_engine.js?v=427" onerror="this.src='/static/user_rbac_engine.js?v=427'"></script>
+  <script defer src="accessControl.js?v=431" onerror="this.src='/static/accessControl.js?v=431'"></script>
+  <script defer src="user_manager_pro.js?v=427" onerror="this.src='/static/user_manager_pro.js?v=427'"></script>
+  <script defer src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>
-  <script src="abstract_rhetoric_analyzer.js?v=370"
+  <script defer src="abstract_rhetoric_analyzer.js?v=370"
     onerror="this.src='/static/abstract_rhetoric_analyzer.js?v=370'"></script>
-  <script src="journal_live_evidence.js?v=375"
+  <script defer src="journal_live_evidence.js?v=375"
     onerror="this.src='/static/journal_live_evidence.js?v=375'"></script>
-  <script src="journal_finder_exporter.js?v=375"
+  <script defer src="journal_finder_exporter.js?v=375"
     onerror="this.src='/static/journal_finder_exporter.js?v=375'"></script>
-  <script src="journal_cover_letter_studio.js?v=376"
+  <script defer src="journal_cover_letter_studio.js?v=376"
     onerror="this.src='/static/journal_cover_letter_studio.js?v=376'"></script>
-  <script src="journal_finder_studio.js?v=375"
+  <script defer src="journal_finder_studio.js?v=375"
     onerror="this.src='/static/journal_finder_studio.js?v=375'"></script>
-  <script src="diff_doc_extractor.js?v=379"
+  <script defer src="diff_doc_extractor.js?v=379"
     onerror="this.src='/static/diff_doc_extractor.js?v=379'"></script>
-  <script src="diff_studio.js?v=379"
+  <script defer src="diff_studio.js?v=379"
     onerror="this.src='/static/diff_studio.js?v=379'"></script>
-  <script src="calendar_utils.js?v=359"
+  <script defer src="calendar_utils.js?v=359"
     onerror="this.src='/static/calendar_utils.js?v=359'"></script>
-  <script src="calendar_categories.js?v=359"
+  <script defer src="calendar_categories.js?v=359"
     onerror="this.src='/static/calendar_categories.js?v=359'"></script>
-  <script src="calendar_gcal_sync.js?v=359"
+  <script defer src="calendar_gcal_sync.js?v=359"
     onerror="this.src='/static/calendar_gcal_sync.js?v=359'"></script>
-  <script src="calendar_pro_ui.js?v=386"
+  <script defer src="calendar_pro_ui.js?v=386"
     onerror="this.src='/static/calendar_pro_ui.js?v=386'"></script>
-  <script src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
+  <script defer src="ref_manager.js?v=212_v116_vesta_viewer" onerror="this.src='/static/ref_manager.js?v=212_v116_vesta_viewer'"></script>
 
   <!-- OriginPro Worksheet Clipboard Paste Modal for Spin & Valley Analyzer (v204) -->
   <div id="sv-paste-modal" class="modal-backdrop">

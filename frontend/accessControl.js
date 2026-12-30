@@ -899,6 +899,7 @@
   }
 
   function renderAccessGateForTab(tabId) {
+    if (typeof window.clearBootTabOverride === "function") window.clearBootTabOverride();
     const ctx = getEffectiveAccessContext();
     const meta = TAB_TO_MODULE[tabId] || { label: tabId, desc: "This scientific research module requires authorized account access." };
     const gate = document.getElementById("rbac-access-gate-pane");
