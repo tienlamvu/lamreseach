@@ -24,7 +24,7 @@
     searchQuery: "",
     trackFilter: "all", // all | beginner | intermediate | advanced | lab | bookmarked | completed
     sidebarOpenMobile: false,
-    expandedChapters: new Set(["ch1", "ch2", "ch3", "ch4", "ch5", "ch6", "ch7", "ch8"]),
+    expandedChapters: new Set(["ch1", "ch2", "ch3", "ch18"]),
     completed: new Set(),
     bookmarked: new Set(),
     quizState: {}, // { [chapterId]: { [qIdx]: chosenOptionIdx } }
@@ -58,6 +58,21 @@
     return _esc(s)
       .replace(/`([^`]+)`/g, '<code class="vtut-inline-code">$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  }
+
+  function _formatTagProse(s) {
+    // Cleanly render scientific sub/superscripts inside Tag Dictionary & Tooltips without touching UPPERCASE_VASP_TAGS
+    const placeholders = [];
+    let out = _esc(s).replace(/\b(?:[A-Z][A-Z0-9]*_[A-Z0-9_]+|(?:vasp|phelel|wannier90|vdw)_[a-z0-9_]+|b_m|total_cores)\b/g, m => {
+      placeholders.push(m);
+      return `\u0000TAG${placeholders.length - 1}\u0000`;
+    });
+    out = out
+      .replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>")
+      .replace(/_\{([^}]+)\}/g, "<sub>$1</sub>")
+      .replace(/\^\(([^)]+)\)/g, "<sup>$1</sup>")
+      .replace(/([A-Za-zα-ωΑ-ΩΦΔχµ])_([A-Za-z0-9]+)\b/g, "$1<sub>$2</sub>");
+    return out.replace(/\u0000TAG(\d+)\u0000/g, (_, idx) => `<code>${placeholders[Number(idx)]}</code>`);
   }
 
   function _toast(msg, kind = "info") {
@@ -196,7 +211,7 @@
       acceptNode(node) {
         if (!node.nodeValue || !node.nodeValue.includes("$")) return NodeFilter.FILTER_REJECT;
         const p = node.parentElement;
-        if (!p || p.closest("code, pre, textarea, script, style, svg, .katex, .vtut-eq, .vtut-code-pre")) {
+        if (!p || p.closest("code, pre, textarea, option, select, input, script, style, svg, .katex, .vtut-eq, .vtut-code-pre")) {
           return NodeFilter.FILTER_REJECT;
         }
         return NodeFilter.FILTER_ACCEPT;
@@ -311,8 +326,8 @@
         <span><strong>Default:</strong> <code>${_esc(info.defaultVal)}</code></span>
         <span><strong>Values:</strong> <code>${_esc(info.values)}</code></span>
       </div>
-      <p class="vtut-tt-summary">${_esc(info.summary)}</p>
-      <div class="vtut-tt-pitfall"><strong>Pitfall:</strong> ${_esc(info.pitfall)}</div>
+      <p class="vtut-tt-summary">${_formatTagProse(info.summary)}</p>
+      <div class="vtut-tt-pitfall"><strong>Pitfall:</strong> ${_formatTagProse(info.pitfall)}</div>
       ${lessonChips ? `<div class="vtut-tt-lessons"><span class="vtut-tt-sub">Used in:</span> ${lessonChips}</div>` : ""}
       <div class="vtut-tt-foot">
         <a href="${_esc(info.wikiUrl)}" target="_blank" rel="noopener" class="vtut-tt-wiki">📖 VASP Wiki: ${_esc(info.tag)} ↗</a>
@@ -550,7 +565,7 @@ echo "Done — core VASP inputs remain untouched."`;
     const q = String(VT_STATE.searchQuery || "").trim().toLowerCase();
     if (!q) return true;
     const tokens = q.split(/\s+/).filter(Boolean);
-    const haystack = [
+    const rawHaystack = [
       chapter.title,
       chapter.summary,
       lesson.title,
@@ -560,11 +575,18 @@ echo "Done — core VASP inputs remain untouched."`;
       (lesson.materials || []).join(" "),
       (lesson.tags || []).join(" "),
       (lesson.objectives || []).join(" "),
+      (lesson.steps || []).join(" "),
+      (lesson.pitfalls || []).join(" "),
       (lesson.files && lesson.files.INCAR) || "",
+      (lesson.files && lesson.files.extraFiles ? Object.entries(lesson.files.extraFiles).map(([k, v]) => `${k} ${v}`).join(" ") : ""),
       (lesson.physicsHtml || "").replace(/<[^>]+>/g, " ")
     ].join(" ").toLowerCase();
+    const compactHaystack = rawHaystack.replace(/\s*=\s*/g, "=");
 
-    return tokens.every(tok => haystack.includes(tok));
+    return tokens.every(tok => {
+      const compactTok = tok.replace(/\s*=\s*/g, "=");
+      return rawHaystack.includes(tok) || compactHaystack.includes(compactTok);
+    });
   }
 
   // ---------- Sidebar HTML ----------
@@ -867,7 +889,7 @@ echo "Done — core VASP inputs remain untouched."`;
                 ${lesson.benchmarks.map(b => `
                   <tr>
                     <td><strong>${_renderRichInline(b.label)}</strong></td>
-                    <td><code class="vtut-bench-val">${_esc(b.value)}</code></td>
+                    <td><span class="vtut-bench-val">${_renderRichInline(b.value)}</span></td>
                     <td>${_renderRichInline(b.note)}</td>
                   </tr>
                 `).join("")}
@@ -913,7 +935,7 @@ echo "Done — core VASP inputs remain untouched."`;
     const anchors = [
       { id: "vtut-sec-objectives", label: "Learning Objectives", show: Boolean(lesson.objectives?.length) },
       { id: "vtut-sec-physics", label: "Physics & Equations", show: true },
-      { id: "vtut-sec-widget", label: lesson.widget === "vasp_rm" ? "vasp_rm Builder" : "Interactive Widget", show: Boolean(lesson.widget) },
+      { id: "vtut-sec-widget", label: lesson.widget === "vasp_rm" ? "vasp_rm Builder" : (lesson.widget === "nelect_2d" ? "2D NELECT Calculator" : "Interactive Widget"), show: Boolean(lesson.widget) },
       { id: "vtut-sec-inputs", label: "Ready-to-Run Inputs", show: Boolean(lesson.files) },
       { id: "vtut-sec-workflow", label: "Practical Workflow", show: Boolean(lesson.steps?.length) },
       { id: "vtut-sec-benchmarks", label: "Expected Benchmarks", show: Boolean(lesson.benchmarks?.length) },
@@ -1031,8 +1053,8 @@ echo "Done — core VASP inputs remain untouched."`;
                   <div class="vtut-dict-vals">${_esc(t.values)}</div>
                 </td>
                 <td>
-                  <div class="vtut-dict-sum">${_esc(t.summary)}</div>
-                  <div class="vtut-dict-pit"><strong>Pitfall:</strong> ${_esc(t.pitfall)}</div>
+                  <div class="vtut-dict-sum">${_formatTagProse(t.summary)}</div>
+                  <div class="vtut-dict-pit"><strong>Pitfall:</strong> ${_formatTagProse(t.pitfall)}</div>
                 </td>
                 <td>
                   <div class="vtut-dict-lessons">

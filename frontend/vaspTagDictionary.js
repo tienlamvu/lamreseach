@@ -1,5 +1,5 @@
 // ============================================================================
-// VASP INCAR Tag Dictionary & Interactive Reference (145 Core VASP 6.x Tags)
+// VASP INCAR Tag Dictionary & Interactive Reference (153 Core VASP 6.x Tags)
 // Module: vaspTagDictionary.js (v419)
 // Powers:
 //   - Interactive hover/click INCAR tag tooltips inside all tutorial code blocks
@@ -148,6 +148,10 @@
     ["NBANDSGW", "gw_bse_opt", "Auto", "Integer", "Number of Kohn–Sham orbitals whose quasiparticle energies are updated in GW calculations.", "Keep large enough to cover all valence and low-lying conduction bands needed for subsequent BSE or optical spectra."],
     ["LSPECTRAL", "gw_bse_opt", ".TRUE.", ".TRUE. | .FALSE.", "Uses fast spectral Hilbert-transform evaluation of polarizability χ(q,ω) in GW routines.", "Keep .TRUE. for dramatic speedup; requires a sufficiently dense NOMEGA grid to avoid aliasing."],
     ["KPOINT_BSE", "gw_bse_opt", "-1 0 0 0", "4 integers (k_idx, qx, qy, qz)", "Selects finite momentum transfer q for momentum-resolved BSE exciton dispersion and EELS.", "Default -1 evaluates optical limit q → 0; specify a k-point index from IBZKPT for indirect/finite-q excitons."],
+    ["OMEGAMAX", "gw_bse_opt", "Auto", "Real (eV), e.g. 25–80", "Upper photon energy cutoff (eV) for frequency-dependent dielectric spectra and BSE optical transitions.", "For Core-BSE XAS (e.g. Li 1s K-edge at ~60 eV), raise OMEGAMAX well above the core-level edge!"],
+    ["NBSEEIG", "gw_bse_opt", "0", "Integer, e.g. 10–50", "Number of lowest excitonic eigenstates written to BSEFATBAND for k-space exciton fat-band analysis.", "Request only the target lowest excitons (10–50) to keep BSEFATBAND file size manageable."],
+    ["CH_NEDOS", "gw_bse_opt", "1000", "Integer, e.g. 2000", "Number of energy grid points used when evaluating supercell core-hole XAS spectra (CH_LSPEC = .TRUE.).", "Increase to 2000–3000 for crisp near-edge XANES peak resolution."],
+    ["CH_SIGMA", "gw_bse_opt", "0.3", "Real (eV)", "Broadening width modeling core-hole lifetime and instrumental resolution in supercell XAS (CH_LSPEC).", "Adjust CH_SIGMA (typically 0.2–0.5 eV) to match experimental synchrotron beamline resolution."],
 
     // --- 8. Linear Response, NMR, Phonons & Electron-Phonon ---
     ["LEPSILON", "response_ph", ".FALSE.", ".TRUE. | .FALSE.", "Computes macroscopic static dielectric tensor ε_∞, Born effective charges Z*, and piezoelectric tensor via DFPT.", "Requires an insulating system (ISMEAR = 0, small SIGMA, EDIFF ≤ 1E-8) and is needed for polar LO–TO phonon splitting."],
@@ -157,6 +161,7 @@
     ["DQ", "response_ph", "0.001", "Real (Å⁻¹)", "Finite q-vector step size used in the finite-difference magnetic field perturbation for NMR (LCHIMAG).", "Keep default 0.001 unless testing numerical stability of shielding tensors."],
     ["ICHIBARE", "response_ph", "1", "1 | 2 | 3", "Selects the k-space order of finite differences used to compute magnetic susceptibility χ_bare in NMR.", "Default 1 is well-tested; verify convergence against k-point mesh density."],
     ["LNMR_SYM_RED", "response_ph", ".TRUE.", ".TRUE. | .FALSE.", "Uses crystal symmetry to reduce the number of required linear-response perturbations in NMR calculations.", "Keep .TRUE. for efficiency; disable only when debugging subtle symmetry warnings."],
+    ["LNICSALL", "response_ph", ".FALSE.", ".TRUE. | .FALSE.", "Evaluates Nucleus-Independent Chemical Shifts (NICS) across a full 3D grid during LCHIMAG = .TRUE. NMR runs.", "Great for mapping 3D aromatic ring-current isosurfaces; use NUCIND + POSNICS for fast point probes."],
     ["ELPH_RUN", "response_ph", ".FALSE.", ".TRUE. | .FALSE.", "Master switch in VASP 6.5+ activating first-principles electron–phonon calculations (ZPR, mobility, conductivity).", "Requires phelel_params.hdf5 generated via phelel/VASP supercell displacements and HDF5-enabled VASP 6.5+."],
     ["ELPH_MODE", "response_ph", "transport", "transport | zpre | ... ", "Selects high-level preset for electron–phonon workflow (bandgap ZPR vs. Boltzmann transport).", "Combine with ELPH_KSPACING_DENSE or dense KPOINTS_ELPH for converged scattering integrals."],
     ["ELPH_TRANSPORT", "response_ph", ".FALSE.", ".TRUE. | .FALSE.", "Computes Boltzmann transport electrical conductivity σ(T), carrier mobility µ(T), Seebeck S(T), and ZT.", "Requires dense electron/phonon sampling and accurate chemical potential / carrier doping setup (ELPH_SELFEN_CARRIER_DEN)."],
@@ -165,6 +170,9 @@
     ["ELPH_NBANDS", "response_ph", "Auto", "Integer", "Number of electronic bands summed over in electron–phonon self-energy and ZPR calculations.", "Check ZPR convergence vs. ELPH_NBANDS—empty bands well above the CBM contribute to the Fan–Migdal sum."],
     ["ELPH_KSPACING_DENSE", "response_ph", "0.5", "Real (Å⁻¹)", "Dense k-point spacing used for Brillouin-zone integration of electron–phonon scattering rates.", "Transport mobility µ(T) requires very fine sampling around band extrema; refine until σ(T) plateaus."],
     ["ELPH_SELFEN_CARRIER_DEN", "response_ph", "0.0", "Real array (cm⁻³)", "Target electron (negative) or hole (positive) doping concentration (cm⁻³) for Boltzmann transport calculations.", "Allows scanning mobility and Seebeck coefficient across n-type and p-type doping levels in one VASP 6.5 run."],
+    ["ELPH_POT_GENERATE", "response_ph", ".FALSE.", ".TRUE. | .FALSE.", "Writes local and PAW one-center potential derivatives into vaspout.h5 for phelel supercell generation.", "Run with LH5 = .TRUE. and identical ENCUT/PREC across perfect and displaced supercells."],
+    ["ELPH_SELFEN_TEMPS", "response_ph", "0 100 ... 500", "Real array (K)", "List of temperatures (K) at which electron–phonon self-energies, ZPR, and Boltzmann transport are evaluated.", "Include 0 K to extract pure Zero-Point Renormalization alongside room-temperature 300 K values."],
+    ["ELPH_SELFEN_DELTA", "response_ph", "0.01", "Real array (eV)", "Complex Lorentzian broadening η used in the Fan–Migdal electron–phonon self-energy denominator.", "Test small broadening values (0.01–0.05 eV) together with dense k/q meshes for clean convergence."],
 
     // --- 9. MLFF, NEB & Wannier90 ---
     ["ML_LMLFF", "mlff_w90", ".FALSE.", ".TRUE. | .FALSE.", "Master flag activating VASP's built-in on-the-fly Machine-Learned Force Field (MLFF) engine.", "Always specify ML_MODE (train, refit, or run) explicitly in VASP 6.4+ rather than relying on deprecated ML_ISTART."],

@@ -1355,8 +1355,13 @@
   .vtut-info-grid,
   .vtut-rm-grid,
   .vtut-quiz-opts,
-  .vtut-pager {
+  .vtut-pager,
+  .vtut-nelect-results {
     grid-template-columns: 1fr !important;
+  }
+  .vtut-nelect-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
   }
   .vtut-tb-controls {
     flex: 1 1 100% !important;

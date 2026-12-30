@@ -199,8 +199,8 @@ python3 -c "import py4vasp; calc = py4vasp.Calculation.from_path('.'); print(cal
           ],
           physicsHtml: `
             <p>Because VASP uses 3D periodic boundary conditions (PBC), an isolated atom is modeled by placing it inside a large vacuum supercell ($L \\ge 10\\text{–}15\\,\\text{Å}$) sampled only at the $\\Gamma$-point. For an open-shell atom like oxygen ($2s^2 2p^4$), Hund's rules dictate a spin-triplet ground state ($S = 1$, magnetic moment $m = 2.0\\,\\mu_B$) with <strong>integer orbital occupancies</strong>:</p>
-            <div class="vtut-eq" data-tex="E_{\\text{bind}}(\\text{O}_2) = 2 E_{\\text{atom}}(\\text{O},\\,^3P) - E_{\\text{mol}}(\\text{O}_2,\\,^3\\Sigma_g^-)"></div>
-            <p>In a perfectly cubic box ($a=b=c$), octahedral symmetry forces the three $2p$ orbitals ($p_x, p_y, p_z$) to stay strictly degenerate, causing fractional $1/3$ occupation in the minority-spin channel and raising the energy by $\\sim 0.1\\text{–}0.3\\,\\text{eV}$. Breaking cubic symmetry with an orthorhombic cell ($11 \\times 12 \\times 13\\,\\text{Å}$) lifts this degeneracy and lets VASP find the true lower-energy integer-occupied $^3P$ ground state.</p>
+            <div class="vtut-eq" data-tex="E_{\\text{bind}}(\\text{O}_2) = 2 E_{\\text{atom}}(\\text{O},\\,{}^{3}P) - E_{\\text{mol}}(\\text{O}_2,\\,{}^{3}\\Sigma_g^-)"></div>
+            <p>In a perfectly cubic box ($a=b=c$), octahedral symmetry forces the three $2p$ orbitals ($p_x, p_y, p_z$) to stay strictly degenerate, causing fractional $1/3$ occupation in the minority-spin channel and raising the energy by $\\sim 0.1\\text{–}0.3\\,\\text{eV}$. Breaking cubic symmetry with an orthorhombic cell ($11 \\times 12 \\times 13\\,\\text{Å}$) lifts this degeneracy and lets VASP find the true lower-energy integer-occupied $\\mathrm{{}^{3}P}$ ground state.</p>
           `,
           files: {
             INCAR: `# Ch.2 Part 1 — Isolated Oxygen Atom (3P Ground State)
@@ -1008,7 +1008,7 @@ grep -A 6 "magnetization (x)" afm2/OUTCAR`
           benchmarks: [
             { label: "Ni local magnetic moment", value: "±1.68 µB", note: "Experiment: 1.64–1.90 µB" },
             { label: "E(FM) − E(AFM-II) per Ni", value: "+110 meV/Ni", note: "Strong 180° superexchange J₂ ≈ −18 meV" },
-            { label: "NiO Band gap (U_eff = 5 eV)", value: "~3.1 eV", note: "Plain PBE severely underestimates (~0.4 eV)" }
+            { label: "NiO Band gap ($U_{\\text{eff}} = 5\\,\\text{eV}$)", value: "~3.1 eV", note: "Plain PBE severely underestimates (~0.4 eV)" }
           ],
           pitfalls: [
             "Computing FM in a 2-atom primitive cell and AFM in a 4-atom supercell introduces k-mesh mismatch errors—always run BOTH spin orders in the identical magnetic supercell.",
@@ -1031,21 +1031,21 @@ grep -A 6 "magnetization (x)" afm2/OUTCAR`
           explain: "Identical supercells, basis cutoffs, k-meshes, and functionals guarantee clean cancellation of systematic discretization errors on the meV scale."
         },
         {
-          q: "In Dudarev's DFT+U (LDAUTYPE = 2), which quantity controls the on-site Coulomb correction?",
-          options: ["Only LDAUU", "Only LDAUJ", "The effective difference U_eff = LDAUU − LDAUJ", "The product LDAUU × LDAUJ"],
+          q: "In Dudarev's DFT+U (`LDAUTYPE = 2`), which quantity controls the on-site Coulomb correction?",
+          options: ["Only `LDAUU`", "Only `LDAUJ`", "The effective difference $U_{\\text{eff}} = \\text{LDAUU} - \\text{LDAUJ}$", "The product $\\text{LDAUU} \\times \\text{LDAUJ}$"],
           answer: 2,
-          explain: "Dudarev's rotationally invariant DFT+U formulation depends solely on U_eff = U − J."
+          explain: "Dudarev's rotationally invariant DFT+U formulation depends solely on $U_{\\text{eff}} = U - J$."
         },
         {
-          q: "What does setting NUPDOWN = 2.0 enforce during a spin-polarized VASP calculation?",
+          q: "What does setting `NUPDOWN = 2.0` enforce during a spin-polarized VASP calculation?",
           options: [
-            "Fixes the total difference (N_up − N_down) = 2.0 electrons in the simulation cell",
-            "Forces every single atom to have 2.0 µB",
-            "Enables non-collinear SOC along the z-axis",
+            "Fixes the total spin excess $(N_\\uparrow - N_\\downarrow) = 2.0$ electrons in the simulation cell",
+            "Forces every single atom to have $2.0\\,\\mu_B$",
+            "Enables non-collinear SOC along the $z$-axis",
             "Limits the calculation to 2 SCF steps"
           ],
           answer: 0,
-          explain: "NUPDOWN constrains the global spin moment N_up − N_down of the cell, allowing fixed-spin-moment energy curves E(M)."
+          explain: "`NUPDOWN` constrains the global spin moment $N_\\uparrow - N_\\downarrow$ of the cell, allowing fixed-spin-moment energy curves $E(M)$."
         }
       ]
     },
@@ -1058,7 +1058,7 @@ grep -A 6 "magnetization (x)" afm2/OUTCAR`
       title: "Molecular Dynamics",
       shortTitle: "Molecular Dynamics",
       icon: "🔥",
-      summary: "Ab initio MD of melting silicon, on-the-fly MLFF active learning, and biased S_N2 free-energy simulations with ICONST.",
+      summary: "Ab initio MD of melting silicon, on-the-fly MLFF active learning, and biased Sₙ2 free-energy simulations with ICONST.",
       officialUrl: "https://vasp.at/tutorials/latest/md/",
       lessons: [
         {
@@ -1256,8 +1256,8 @@ cp ML_FFN ML_FF`
         {
           id: "ch5-part3",
           partNum: 3,
-          title: "Part 3: Substitution Reaction CH₃Cl + Cl⁻ (S_N2 Biased MD & ICONST)",
-          shortTitle: "3. S_N2 Biased MD (ICONST)",
+          title: "Part 3: Substitution Reaction CH₃Cl + Cl⁻ (Sₙ2 Biased MD & ICONST)",
+          shortTitle: "3. Sₙ2 Biased MD (ICONST)",
           difficulty: "Intermediate",
           estTime: "30 min",
           vaspReq: "VASP 6.x · vasp_gam · ICONST · PENALTYPOT",
@@ -1495,7 +1495,7 @@ done
             "Spin-orbit coupling strength"
           ],
           answer: 1,
-          explain: "Since w1 + w2 = 1, smaller ML_W1 puts greater weight on 3-body angular features."
+          explain: "Since $w_1 + w_2 = 1$, smaller `ML_W1` puts greater weight on 3-body angular features."
         }
       ]
     },
@@ -1684,7 +1684,7 @@ grep "F=" OSZICAR | tail -n 1`
             "Compare $E_{\\text{ads}}$ across sites: PBE favors the 3-fold hollow sites ($E_{\\text{ads}} \\approx -1.9\\,\\text{eV}$) over top ($-1.55\\,\\text{eV}$), and note how C–O stretches from $1.14\\,\\text{Å}$ (gas) to $1.19\\,\\text{Å}$ (hollow) due to $2\\pi^*$ back-donation."
           ],
           benchmarks: [
-            { label: "PBE E_ads (hollow vs top)", value: "−1.90 vs −1.55 eV", note: "Experimental heat of adsorption ≈ −1.3 eV (PBE overbinds CO)" },
+            { label: "PBE $E_{\\text{ads}}$ (hollow vs top)", value: "−1.90 vs −1.55 eV", note: "Experimental heat of adsorption ≈ −1.3 eV (PBE overbinds CO)" },
             { label: "C–O bond elongation (hollow)", value: "1.14 → 1.19 Å", note: "Signature of Ni 3d → CO 2π* back-donation" },
             { label: "Local Ni moment quenching", value: "0.68 → ~0.35 µB", note: "CO bonding quenches surface Ni atoms beneath adsorbate" }
           ],
@@ -1790,10 +1790,10 @@ python3 -c "import py4vasp; c=py4vasp.Calculation.from_path('.'); print(c.partia
       ],
       quiz: [
         {
-          q: "Which INCAR tag writes the electrostatic potential (excluding V_xc) to LOCPOT for accurate work function Φ = V_vac − E_F?",
-          options: ["LVTOT = .TRUE.", "LVHAR = .TRUE.", "LPARD = .TRUE.", "LOPTICS = .TRUE."],
+          q: "Which `INCAR` tag writes the electrostatic potential (excluding $V_{xc}$) to `LOCPOT` for accurate work function $\\Phi = V_{\\text{vac}} - E_F$?",
+          options: ["`LVTOT = .TRUE.`", "`LVHAR = .TRUE.`", "`LPARD = .TRUE.`", "`LOPTICS = .TRUE.`"],
           answer: 1,
-          explain: "LVHAR = .TRUE. excludes the slowly decaying exchange-correlation potential V_xc, producing a crisp flat vacuum plateau."
+          explain: "`LVHAR = .TRUE.` excludes the slowly decaying exchange–correlation potential $V_{xc}$, producing a crisp flat vacuum plateau."
         },
         {
           q: "Why must LDIPOL = .TRUE. and IDIPOL = 3 be enabled when adsorbing CO onto one side of a metal slab?",
@@ -1807,10 +1807,10 @@ python3 -c "import py4vasp; c=py4vasp.Calculation.from_path('.'); print(c.partia
           explain: "Single-sided adsorption creates an out-of-plane dipole that produces an artificial sawtooth field across vacuum under PBC unless corrected by LDIPOL/IDIPOL=3."
         },
         {
-          q: "Which pair of tags selects a sample-bias window relative to the Fermi level E_F for Tersoff–Hamann STM (LPARD = .TRUE.)?",
-          options: ["NBMOD = -3 and EINT", "ISMEAR = -5 and NEDOS", "IBRION = 5 and NFREE", "ISIF = 3 and PSTRESS"],
+          q: "Which pair of tags selects a sample-bias window relative to the Fermi level $E_F$ for Tersoff–Hamann STM (`LPARD = .TRUE.`)?",
+          options: ["`NBMOD = -3` and `EINT`", "`ISMEAR = -5` and `NEDOS`", "`IBRION = 5` and `NFREE`", "`ISIF = 3` and `PSTRESS`"],
           answer: 0,
-          explain: "NBMOD = -3 tells VASP to interpret EINT energies relative to E_F, directly matching experimental STM bias voltage."
+          explain: "`NBMOD = -3` tells VASP to interpret `EINT` energies relative to $E_F$, directly matching experimental STM bias voltage."
         }
       ]
     },
@@ -2116,7 +2116,7 @@ awk '/b_m/{n++; if(n>400){num+=$2*$4+$3; den+=$4}} END{printf "dA/dxi = %.5f eV/
           q: "Which INCAR tag activates writing the Blue-Moon Lagrange multiplier and metric-tensor weights to REPORT?",
           options: ["LBLUEOUT = .TRUE.", "LCLIMB = .TRUE.", "LVHAR = .TRUE.", "LPARD = .TRUE."],
           answer: 0,
-          explain: "LBLUEOUT = .TRUE. outputs the b_m lines containing λ, k_B T G, and Z^(-1/2) required for exact Blue-Moon thermodynamic integration."
+          explain: "`LBLUEOUT = .TRUE.` outputs the `b_m` lines containing $\\lambda$, $k_B T G$, and $Z^{-1/2}$ required for exact Blue-Moon thermodynamic integration."
         }
       ]
     }
