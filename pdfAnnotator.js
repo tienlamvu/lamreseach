@@ -315,6 +315,25 @@
     for (const a of list) {
       if (a.type === "highlight" || a.type === "underline" || a.type === "strike" || a.type === "squiggly") {
         const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.setAttribute("data-annot-id", a.id);
+        g.style.pointerEvents = "auto";
+        g.style.cursor = "pointer";
+        g.addEventListener("click", (ev) => {
+          if (opts.readOnly) return;
+          ev.stopPropagation();
+          if (TOOL_STATE.tool === "eraser") { deleteAnnotation(doc, pageNum, a.id); return; }
+          if (global.PdfExtensionStudio && typeof global.PdfExtensionStudio.openCommentPopover === "function") {
+            global.PdfExtensionStudio.openCommentPopover(doc, pageNum, a, ev.clientX, ev.clientY);
+          }
+        });
+        g.addEventListener("contextmenu", (ev) => {
+          if (opts.readOnly) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (global.PdfExtensionStudio && typeof global.PdfExtensionStudio.openContextMenu === "function") {
+            global.PdfExtensionStudio.openContextMenu(ev, pageNum, { annot: a });
+          }
+        });
         for (const r of (a.rects || [])) {
           const rx = r.x * cssW, ry = r.y * cssH, rw = r.w * cssW, rh = r.h * cssH;
           if (a.type === "highlight") {
@@ -430,7 +449,18 @@
           pin.onclick = (ev) => {
             ev.stopPropagation();
             if (TOOL_STATE.tool === "eraser") { deleteAnnotation(doc, pageNum, a.id); return; }
-            openNoteEditPrompt(doc, pageNum, a);
+            if (global.PdfExtensionStudio && typeof global.PdfExtensionStudio.openCommentPopover === "function") {
+              global.PdfExtensionStudio.openCommentPopover(doc, pageNum, a, ev.clientX, ev.clientY);
+            } else {
+              openNoteEditPrompt(doc, pageNum, a);
+            }
+          };
+          pin.oncontextmenu = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (global.PdfExtensionStudio && typeof global.PdfExtensionStudio.openContextMenu === "function") {
+              global.PdfExtensionStudio.openContextMenu(ev, pageNum, { annot: a });
+            }
           };
           overlay.appendChild(pin);
         } else if (a.type === "textbox" || a.type === "stamp" || a.type === "signature") {
@@ -570,9 +600,9 @@
       }
 
       if (tool === "note") {
-        const comment = prompt("Enter sticky note comment:", "");
-        if (comment !== null && comment.trim()) {
-          addAnnotation(doc, pageNum, { type: "note", x: nx, y: ny, color: "#f59e0b", comment: comment.trim() });
+        const created = addAnnotation(doc, pageNum, { type: "note", x: nx, y: ny, color: "#f59e0b", comment: "" });
+        if (created && global.PdfExtensionStudio && typeof global.PdfExtensionStudio.openCommentPopover === "function") {
+          global.PdfExtensionStudio.openCommentPopover(doc, pageNum, created, ev.clientX, ev.clientY);
         }
         return;
       }

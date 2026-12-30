@@ -422,16 +422,19 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 5px 6px;
-  padding: 5px 9px;
+  gap: 4px 5px;
+  padding: 5px 8px;
   background: #ffffff;
   border-bottom: 1px solid var(--border-color, #e4d8c8);
   flex-shrink: 0;
 }
+.pdfx-abar .pdfx-rgroup {
+  gap: 3px;
+}
 .pdfx-abar .pdfx-tbtn {
   height: 27px;
-  padding: 0 6.5px;
-  font-size: 11.1px;
+  padding: 0 6px;
+  font-size: 11px;
 }
 
 .pdfx-color-swatch {
@@ -1301,14 +1304,14 @@
   background: var(--bg-card, #fffdf9);
   border: 1px solid var(--border-color, #e4d8c8);
   border-radius: 14px;
-  padding: 24px;
+  padding: 20px;
 }
 
 .pdfx-phase2-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .pdfx-phase2-tile {
@@ -1329,6 +1332,455 @@
   font-size: 12px;
   color: var(--text-muted, #6b5a4d);
   line-height: 1.48;
+}
+
+/* ---------- 5. Studio Fullscreen Integration (v428) ---------- */
+body.studio-fs-extension-pdf .content-container {
+  padding: 6px 12px 8px !important;
+}
+body.studio-fs-extension-pdf #tab-extension-pdf .pdfx-topbar-card {
+  padding: 7px 12px;
+  gap: 6px;
+}
+body.studio-fs-extension-pdf #tab-extension-pdf .pdfx-brand-sub {
+  display: none;
+}
+body.studio-fs-extension-pdf #tab-extension-pdf .pdfx-reader-shell {
+  height: calc(100vh - 134px) !important;
+  min-height: 540px;
+}
+
+/* ---------- 6. Hand Pan Mode & Shapes Dropdown Menu ---------- */
+.pdfx-scroll-stage.is-panning-ready {
+  cursor: grab;
+  user-select: none;
+}
+.pdfx-scroll-stage.is-panning-active,
+.pdfx-scroll-stage.is-panning-active * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+.pdfx-dd-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.pdfx-dd-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 60;
+  min-width: 158px;
+  background: #fffdf9;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 10px 26px rgba(42, 31, 24, 0.16);
+  flex-direction: column;
+  gap: 2px;
+}
+.pdfx-dd-menu.open {
+  display: flex;
+}
+.pdfx-dd-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #2a1f18);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+.pdfx-dd-item:hover,
+.pdfx-dd-item.active {
+  background: #fff7ed;
+  color: var(--primary-deep, #9a3412);
+}
+
+/* ---------- 7. Right-Click Context Menu ---------- */
+.pdfx-ctx-menu {
+  position: fixed;
+  z-index: 10120;
+  min-width: 224px;
+  max-width: 270px;
+  background: #fffdf9;
+  border: 1px solid #d9cbb8;
+  border-radius: 11px;
+  padding: 5px;
+  box-shadow: 0 14px 36px rgba(24, 18, 14, 0.22);
+  display: none;
+  flex-direction: column;
+  gap: 1px;
+}
+.pdfx-ctx-menu.open {
+  display: flex;
+}
+.pdfx-ctx-sec {
+  font-size: 10px;
+  font-weight: 700;
+  color: #8c7a6b;
+  padding: 4px 9px 2px;
+}
+.pdfx-ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #2a1f18);
+  cursor: pointer;
+  text-align: left;
+}
+.pdfx-ctx-item:hover {
+  background: #fff7ed;
+  color: var(--primary-deep, #9a3412);
+}
+.pdfx-ctx-item.is-danger {
+  color: #b91c1c;
+}
+.pdfx-ctx-item.is-danger:hover {
+  background: #fef2f2;
+  color: #991b1b;
+}
+.pdfx-ctx-kbd {
+  font-size: 10.2px;
+  font-family: var(--font-mono, Consolas, monospace);
+  color: #94a3b8;
+}
+.pdfx-ctx-sep {
+  height: 1px;
+  background: #efe6d9;
+  margin: 4px 4px;
+}
+
+/* ---------- 8. Inline Comment / Sticky Note Popover Card ---------- */
+.pdfx-comment-pop {
+  position: fixed;
+  z-index: 10110;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  background: #fffdf9;
+  border: 1.5px solid var(--primary, #b45309);
+  border-radius: 12px;
+  padding: 11px 12px;
+  box-shadow: 0 16px 38px rgba(24, 18, 14, 0.24);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdfx-comment-pop.open {
+  display: flex;
+}
+.pdfx-comment-pop textarea {
+  width: 100%;
+  min-height: 76px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-family: inherit;
+  font-size: 12.4px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* ---------- 9. Cinema Slide Show / Presentation Overlay (F5) ---------- */
+.pdfx-slideshow-ov {
+  position: fixed;
+  inset: 0;
+  z-index: 10200;
+  background: #0a0c10;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  overflow: hidden;
+}
+.pdfx-slideshow-ov.open {
+  display: flex;
+}
+.pdfx-slideshow-stage {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 24px 68px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.pdfx-slideshow-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.65);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.pdfx-slideshow-frame.is-dark canvas.pdfx-ss-canvas {
+  filter: invert(0.9) hue-rotate(180deg) contrast(0.96);
+}
+.pdfx-ss-draw-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+}
+.pdfx-ss-draw-canvas.is-active {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.pdfx-ss-laser-dot {
+  position: fixed;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: radial-gradient(circle, #ffffff 0%, #ef4444 45%, rgba(239, 68, 68, 0) 75%);
+  box-shadow: 0 0 16px 5px rgba(239, 68, 68, 0.85);
+  pointer-events: none;
+  z-index: 10250;
+  transform: translate(-50%, -50%);
+  display: none;
+}
+.pdfx-ss-nav-zone {
+  position: absolute;
+  top: 0;
+  bottom: 72px;
+  width: 12%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  color: #ffffff;
+  font-size: 32px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.35), transparent);
+}
+.pdfx-ss-nav-zone.right {
+  right: 0;
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.35), transparent);
+}
+.pdfx-ss-nav-zone.left {
+  left: 0;
+}
+.pdfx-ss-nav-zone:hover {
+  opacity: 1;
+}
+.pdfx-ss-hud {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10220;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #f8fafc;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.pdfx-ss-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pdfx-ss-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.pdfx-ss-btn.active {
+  background: #dc2626;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+.pdfx-ss-grid-ov {
+  position: absolute;
+  inset: 0;
+  z-index: 10215;
+  background: rgba(10, 12, 16, 0.94);
+  padding: 28px 32px 84px;
+  overflow: auto;
+  display: none;
+}
+.pdfx-ss-grid-ov.open {
+  display: block;
+}
+.pdfx-ss-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+  max-width: 1240px;
+  margin: 0 auto;
+}
+.pdfx-ss-thumb {
+  background: #181c24;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  padding: 8px;
+  text-align: center;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+.pdfx-ss-thumb.active,
+.pdfx-ss-thumb:hover {
+  border-color: #f59e0b;
+}
+.pdfx-ss-thumb canvas {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  display: block;
+  margin: 0 auto 6px;
+}
+
+/* ---------- 10. Phase 2 File Converter Hub & OCR / Asset Extractor ---------- */
+.pdfx-conv-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pdfx-conv-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--bg-card, #fffdf9);
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-radius: 11px;
+  padding: 8px 12px;
+}
+.pdfx-conv-grid {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.pdfx-table-preview-wrap {
+  max-height: 290px;
+  overflow: auto;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-radius: 9px;
+  background: #ffffff;
+  margin-top: 10px;
+}
+.pdfx-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.8px;
+}
+.pdfx-preview-table th,
+.pdfx-preview-table td {
+  border: 1px solid #e5ddd0;
+  padding: 5px 8px;
+  text-align: left;
+  min-width: 72px;
+}
+.pdfx-preview-table th {
+  background: #faf5ee;
+  font-weight: 700;
+  position: sticky;
+  top: 0;
+}
+.pdfx-queue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color, #e4d8c8);
+  border-radius: 8px;
+  background: #ffffff;
+  margin-bottom: 6px;
+}
+.pdfx-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #ede5d8;
+  overflow: hidden;
+  margin-top: 5px;
+}
+.pdfx-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b45309, #0f766e);
+  transition: width 0.2s ease;
+}
+.pdfx-asset-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.pdfx-asset-card {
+  border: 1.5px solid var(--border-color, #e4d8c8);
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pdfx-asset-card img {
+  width: 100%;
+  height: 120px;
+  object-fit: contain;
+  background: #f8fafc;
+  border-radius: 6px;
+}
+.pdfx-res-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--font-mono, Consolas, monospace);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #9a3412;
+  border: 1px solid #fdba74;
+}
+
+@media (max-width: 960px) {
+  .pdfx-conv-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---------- 5. Responsive Tablet & Mobile (<= 960px / <= 640px) ---------- */

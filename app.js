@@ -1152,14 +1152,15 @@ document.addEventListener("keydown", (ev) => {
 // Esc / Shift+F shortcuts, and automatic high-DPI 3D & plot canvas reflow.
 // ============================================================================
 (function initStudioFullscreenController() {
-  const ALL_STUDIOS = ["castep", "vaspan", "post-data", "xrd", "mae"];
+  const ALL_STUDIOS = ["castep", "vaspan", "post-data", "xrd", "mae", "extension-pdf"];
   const PD_LIKE_STUDIOS = new Set(["post-data", "xrd", "mae"]);
   const STUDIO_TITLES = {
     castep: "CastAn Workbench",
     vaspan: "VaspAn Workbench",
     "post-data": "Post-Processing Studio",
     xrd: "X-ray Diffraction Simulator",
-    mae: "Magnetic Anisotropy Energy Studio"
+    mae: "Magnetic Anisotropy Energy Studio",
+    "extension-pdf": "PDF Reader & Converter Studio"
   };
   const FS_SIZES_LS_KEY = "studio_fs_sizes_v1";
   const FS_DEFAULTS = {
@@ -1167,7 +1168,8 @@ document.addEventListener("keydown", (ev) => {
     vaspan: { sidebar: 274, dock: 268, canvasH: null, files: null },
     "post-data": { sidebar: 288 },
     xrd: { sidebar: 288 },
-    mae: { sidebar: 288 }
+    mae: { sidebar: 288 },
+    "extension-pdf": { sidebar: 248 }
   };
 
   function _normSid(studioId) {
@@ -1508,6 +1510,12 @@ document.addEventListener("keydown", (ev) => {
         try {
           if (typeof renderMaePlotCanvas === "function") renderMaePlotCanvas();
         } catch (_) {}
+      } else if (target === "extension-pdf") {
+        try {
+          if (window.PdfExtensionStudio && typeof window.PdfExtensionStudio.onStudioFullscreenChanged === "function") {
+            window.PdfExtensionStudio.onStudioFullscreenChanged();
+          }
+        } catch (_) {}
       }
     };
     requestAnimationFrame(() => {
@@ -1602,6 +1610,8 @@ document.addEventListener("keydown", (ev) => {
       if (ev.defaultPrevented) return;
       if (document.querySelector(".modal-backdrop.open")) return;
       if (document.getElementById("vaspan-term-shell")?.classList.contains("is-fullscreen")) return;
+      if (document.getElementById("pdfx-slideshow-overlay")?.classList.contains("open")) return;
+      if (document.getElementById("pdfx-sig-modal")?.classList.contains("open")) return;
       if (inEditable) return;
       ev.preventDefault();
       exit();
