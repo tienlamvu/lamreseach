@@ -140,6 +140,10 @@ const TAB_TITLES = {
     "Materials Science Toolkit: Periodic Table & Calculators",
     "118-Element Crystallography Reference, Stoichiometry Weigher, eV/nm Converter & XRD Bragg/Scherrer"
   ],
+  "extension-pdf": [
+    "PDF Reader & Converter Studio",
+    "Client-side Pro PDF Viewer, Annotator, Page Organizer, Redaction, Multi-Format Converter & OCR"
+  ],
   "cv": [
     "Academic Curriculum Vitae",
     "Complete Materials Science PhD Academic CV — Education, Publications, Skills, Conferences & Awards"
@@ -295,7 +299,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "vasp-tutorial", "tight-binding", "weekly-report", "manuscript", "toolkit", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "vasp-tutorial", "tight-binding", "weekly-report", "manuscript", "toolkit", "extension-pdf", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -315,6 +319,7 @@ const TAB_META = {
   "weekly-report": ["📽️", "Weekly Report"],
   "manuscript": ["🎯", "Journal Finder & Plag"],
   "toolkit": ["⚛️", "Periodic Table & Calc"],
+  "extension-pdf": ["📑", "PDF Reader & Converter"],
   "cv": ["📜", "Academic CV"]
 };
 
@@ -369,6 +374,7 @@ const TAB_GROUP_MAP = {
   "tight-binding": "computation",
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
+  "extension-pdf": "theory-tools",
   "scholar": "research",
   "literature": "research",
   "manuscript": "research",
@@ -389,6 +395,7 @@ const TAB_URL_SLUGS = {
   "tight-binding": "computation/tight-binding",
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
+  "extension-pdf": "theory/pdf-reader",
   "scholar": "research/scholar",
   "literature": "research/references",
   "manuscript": "research/journal-plagiarism",
@@ -564,7 +571,14 @@ const TAB_SLUG_TO_ID = (() => {
     "research/scholar": "scholar",
     "journal": "manuscript",
     "plagiarism": "manuscript",
-    "periodic": "toolkit"
+    "periodic": "toolkit",
+    "extension-pdf": "extension-pdf",
+    "pdf-reader": "extension-pdf",
+    "pdf-converter": "extension-pdf",
+    "pdf": "extension-pdf",
+    "theory/pdf-reader": "extension-pdf",
+    "theory-tools/pdf-reader": "extension-pdf",
+    "theory-tools/extension/pdf-reader": "extension-pdf"
   });
   return map;
 })();
@@ -685,6 +699,7 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "weekly-report": "Weekly Report",
     "manuscript": "Journal & Plagiarism",
     "toolkit": "Periodic Table & Toolkit",
+    "extension-pdf": "PDF Reader & Converter",
     "cv": "Academic CV",
     "profile": "Profile Settings"
   }[tabId] || siteName;
@@ -1720,6 +1735,11 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (typeof syncLegacyElementsGlobals === "function") syncLegacyElementsGlobals();
     if (typeof renderPeriodicTable === "function") renderPeriodicTable();
     if (typeof initPeriodicStudio === "function") initPeriodicStudio();
+  } else if (tabId === "extension-pdf") {
+    if (window.PdfExtensionStudio && typeof window.PdfExtensionStudio.init === "function") {
+      const mParam = new URLSearchParams(window.location.search).get("mode") || opts.pdfMode || undefined;
+      window.PdfExtensionStudio.init(mParam);
+    }
   } else if (tabId === "scholar") {
     if (typeof initScholarSearchTab === "function") initScholarSearchTab();
   } else if (tabId === "dft-theory") {

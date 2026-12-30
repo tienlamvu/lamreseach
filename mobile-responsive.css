@@ -1443,6 +1443,19 @@
     grid-template-columns: minmax(0, 1fr) !important;
   }
 
+  /* Extension -> PDF Reader & Converter Studio Mobile Overflow Guard (v427) */
+  #tab-extension-pdf,
+  #tab-extension-pdf .pdfx-root,
+  #tab-extension-pdf .pdfx-reader-shell,
+  #tab-extension-pdf .pdfx-tool-stage {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+  #tab-extension-pdf .pdfx-page-wrap {
+    max-width: 100% !important;
+  }
+
   /* General Table Horizontal Scroll Safety Across All Tabs */
   .table-responsive,
   .data-table-wrap,

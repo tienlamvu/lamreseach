@@ -38,6 +38,7 @@
     computation_tb: false,
     public_dft_theory: false,
     theory_periodic: false,
+    extension_pdf: false,
     theory_scholar: false,
     public_literature: false,
     writing_suite: false,
@@ -71,6 +72,7 @@
     { key: "computation_tb", tabIds: ["tight-binding"], label: "Tight-Binding Studio (LCAO & SK)", menuPath: "Computation → Tight-Binding", group: "⚛️ Computation — VASP & Tight-Binding", groupId: "vasp_tb", type: "bool" },
     { key: "public_dft_theory", tabIds: ["dft-theory"], label: "DFT Theory Lectures", menuPath: "Theory & Tools → DFT Theory", group: "🎓 Theory & Tools", groupId: "theory", type: "bool" },
     { key: "theory_periodic", tabIds: ["toolkit"], label: "Periodic Table & Calculator", menuPath: "Theory & Tools → Periodic Table & Calc", group: "🎓 Theory & Tools", groupId: "theory", type: "bool" },
+    { key: "extension_pdf", tabIds: ["extension-pdf"], label: "Extension — PDF Reader & Converter", menuPath: "Theory & Tools → Extension → PDF Reader & Converter", group: "🎓 Theory & Tools", groupId: "theory", type: "bool" },
     { key: "theory_scholar", tabIds: ["scholar"], label: "Scholar Search Engine", menuPath: "Research & Writing → Scholar Search", group: "📚 Research & Writing", groupId: "writing", type: "bool" },
     { key: "public_literature", tabIds: ["literature"], label: "References Library", menuPath: "Research & Writing → References", group: "📚 Research & Writing", groupId: "writing", type: "bool" },
     { key: "writing_suite", tabIds: ["manuscript"], label: "Journal Finder, Plagiarism & Diff", menuPath: "Research & Writing → Journal & Plagiarism", group: "📚 Research & Writing", groupId: "writing", type: "bool" },
@@ -142,6 +144,7 @@
     "vasp-tutorial": { permKey: "computation_vasp_tutorial", label: "VASP Tutorial Hub (Official Curriculum & Applied Lab Workflows)", desc: "Complete 18-chapter interactive VASP curriculum with INCAR tag reference, ready-to-run 4-file inputs, VaspAn bridge, and chapter quizzes." },
     "tight-binding": { permKey: "computation_tb", label: "Tight-Binding Suite (LCAO, Slater–Koster & Topology)", desc: "Interactive Bloch Hamiltonian solver with 12 benchmark models, custom crystal Slater–Koster builder, spin-valley fat-bands, 2D/3D BZ dispersion, and DOS/PDOS." },
     toolkit: { permKey: "theory_periodic", label: "Periodic Table & Scientific Calculator", desc: "Full 118-element scientific reference, DFT unit converters, and stoichiometry calculators." },
+    "extension-pdf": { permKey: "extension_pdf", label: "PDF Reader & Converter Studio", desc: "Privacy-first client-side PDF viewer, annotator, page organizer, redaction, multi-format converter, and OCR studio." },
     scholar: { permKey: "theory_scholar", label: "Scholar Search Engine", desc: "Live scientific paper, scientist, topic, and journal discovery via OpenAlex & Crossref." },
     manuscript: { permKey: "writing_suite", label: "AI Journal Finder, Plagiarism Check & Compare 2 Files", desc: "Manuscript submission matcher, originality audit engine, and side-by-side document diff." },
     "weekly-report": { permKey: "reports_quizzes", label: "Weekly Reports Studio (PPTX)", desc: "16:9 SKKU DOES weekly group report composer with editable math and OriginPro graphs.", nonNone: true },
@@ -557,7 +560,7 @@
         computation_xrd: true, computation_castan: true, computation_postdata: true,
         computation_mae: true, computation_vaspan: true, computation_vasp_tutorial: true, computation_tb: true,
         computation_structures: true,
-        theory_periodic: true, theory_scholar: true, writing_suite: true,
+        theory_periodic: true, extension_pdf: true, theory_scholar: true, writing_suite: true,
         editorial_desk: "publish", calendar_sync: "write", reports_quizzes: "assign_tasks",
         data_export: true, data_global_sync: true
       }

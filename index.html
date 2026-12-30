@@ -11,8 +11,10 @@
     onerror="this.href='/static/vaspan.css?v=426'" />
   <link rel="stylesheet" href="tb_studio.css?v=414"
     onerror="this.href='/static/tb_studio.css?v=414'" />
-  <link rel="stylesheet" href="mobile-responsive.css?v=424"
-    onerror="this.href='/static/mobile-responsive.css?v=424'" />
+  <link rel="stylesheet" href="pdf_studio.css?v=427"
+    onerror="this.href='/static/pdf_studio.css?v=427'" />
+  <link rel="stylesheet" href="mobile-responsive.css?v=427"
+    onerror="this.href='/static/mobile-responsive.css?v=427'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -39,6 +41,9 @@
   <!-- Client-side docx@8.5.0 for genuine OOXML Microsoft Word (.docx) Cover Letter generation -->
   <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"
     onerror="var s=document.createElement('script');s.src='https://unpkg.com/docx@8.5.0/build/index.umd.js';document.head.appendChild(s);"></script>
+  <!-- Client-side pdf-lib@1.17.1 for genuine client-side PDF editing, annotations, forms, merging, splitting & cropping -->
+  <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"
+    onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';document.head.appendChild(s);"></script>
 </head>
 
 <body>
@@ -186,6 +191,7 @@
           <optgroup label="🎓 Theory &amp; Tools">
             <option value="dft-theory">🎓 DFT Theory</option>
             <option value="toolkit">⚛️ Periodic Table &amp; Calc</option>
+            <option value="extension-pdf">📑 Extension — PDF Reader &amp; Converter</option>
           </optgroup>
           <optgroup label="📚 Research &amp; Writing">
             <option value="scholar">🔎 Scholar Search</option>
@@ -352,6 +358,28 @@
                 <span class="nav-drop-desc">Interactive Elements &amp; Unit Converters</span>
               </span>
             </a>
+
+            <!-- Extensible Extension Utilities Flyout -->
+            <div class="nav-submenu-wrap" data-submenu="extension" role="none">
+              <button type="button" class="nav-drop-item nav-drop-subtrigger" role="menuitem" aria-haspopup="true"
+                aria-expanded="false" onclick="return toggleNavSubmenu(this, event)">
+                <span class="nav-drop-icon">🧩</span>
+                <span class="nav-drop-text">
+                  <span class="nav-drop-title">Extension <span class="nav-sub-caret" aria-hidden="true">▸</span></span>
+                  <span class="nav-drop-desc">Document Productivity &amp; File Utilities</span>
+                </span>
+              </button>
+              <div class="nav-submenu-panel" role="menu">
+                <a class="nav-drop-item" role="menuitem" data-tab="extension-pdf" href="?tab=theory/pdf-reader"
+                  onclick="return handleNavTabClick(event, 'extension-pdf', this)">
+                  <span class="nav-drop-icon">📑</span>
+                  <span class="nav-drop-text">
+                    <span class="nav-drop-title">PDF Reader &amp; Converter</span>
+                    <span class="nav-drop-desc">Full PDF Viewer, Annotator, Page Studio, OCR &amp; Multi-Format Converter</span>
+                  </span>
+                </a>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -12848,6 +12876,13 @@
       </section>
 
       <!-- ================================================================ -->
+      <!-- EXTENSION TAB: PDF READER & CONVERTER STUDIO (v427)              -->
+      <!-- ================================================================ -->
+      <section id="tab-extension-pdf" class="tab-pane">
+        <div id="pdf-studio-root" class="pdfx-root"></div>
+      </section>
+
+      <!-- ================================================================ -->
       <!-- NEW TAB: SCHOLAR SEARCH (OPENALEX + CROSSREF DISCOVERY ENGINE)   -->
       <!-- ================================================================ -->
       <section id="tab-scholar" class="tab-pane">
@@ -16888,6 +16923,14 @@
     onerror="this.src='/static/calc_suite.js?v=357'"></script>
   <script src="periodic_studio.js?v=357"
     onerror="this.src='/static/periodic_studio.js?v=357'"></script>
+  <script src="pdfReaderCore.js?v=427"
+    onerror="this.src='/static/pdfReaderCore.js?v=427'"></script>
+  <script src="pdfAnnotator.js?v=427"
+    onerror="this.src='/static/pdfAnnotator.js?v=427'"></script>
+  <script src="pdfPageToolbox.js?v=427"
+    onerror="this.src='/static/pdfPageToolbox.js?v=427'"></script>
+  <script src="PdfExtensionStudio.js?v=427"
+    onerror="this.src='/static/PdfExtensionStudio.js?v=427'"></script>
   <script src="scholar_service.js?v=368"
     onerror="this.src='/static/scholar_service.js?v=368'"></script>
   <script src="scholar_ui.js?v=368"
@@ -16908,10 +16951,10 @@
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
   <script src="weekly_report_studio.js?v=397"
     onerror="this.src='/static/weekly_report_studio.js?v=397'"></script>
-  <script src="app.js?v=424" onerror="this.src='/static/app.js?v=424'"></script>
-  <script src="user_rbac_engine.js?v=419" onerror="this.src='/static/user_rbac_engine.js?v=419'"></script>
-  <script src="accessControl.js?v=419" onerror="this.src='/static/accessControl.js?v=419'"></script>
-  <script src="user_manager_pro.js?v=416" onerror="this.src='/static/user_manager_pro.js?v=416'"></script>
+  <script src="app.js?v=427" onerror="this.src='/static/app.js?v=427'"></script>
+  <script src="user_rbac_engine.js?v=427" onerror="this.src='/static/user_rbac_engine.js?v=427'"></script>
+  <script src="accessControl.js?v=427" onerror="this.src='/static/accessControl.js?v=427'"></script>
+  <script src="user_manager_pro.js?v=427" onerror="this.src='/static/user_manager_pro.js?v=427'"></script>
   <script src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>
   <script src="abstract_rhetoric_analyzer.js?v=370"
