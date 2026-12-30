@@ -4967,31 +4967,67 @@ function initAuthSession() {
   renderAuthHeader();
 }
 
+function closeHeaderAccountMenu() {
+  document.querySelectorAll(".hdr-acct-menu.open").forEach(m => {
+    m.classList.remove("open");
+    const btn = m.querySelector(".hdr-acct-trigger");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  });
+}
+window.closeHeaderAccountMenu = closeHeaderAccountMenu;
+
+function toggleHeaderAccountMenu(triggerBtn, evt) {
+  if (evt) {
+    evt.preventDefault();
+    evt.stopPropagation();
+  }
+  const wrap = triggerBtn?.closest(".hdr-acct-menu");
+  if (!wrap) return;
+  const willOpen = !wrap.classList.contains("open");
+  closeHeaderAccountMenu();
+  if (willOpen) {
+    wrap.classList.add("open");
+    triggerBtn.setAttribute("aria-expanded", "true");
+  }
+}
+window.toggleHeaderAccountMenu = toggleHeaderAccountMenu;
+
+if (!window.__hdrAcctGlobalListenersBound) {
+  window.__hdrAcctGlobalListenersBound = true;
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest(".hdr-acct-menu")) closeHeaderAccountMenu();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") closeHeaderAccountMenu();
+  });
+}
+
 function renderAuthHeader() {
   const bar = document.getElementById("google-auth-bar");
   const badge = document.getElementById("header-auth-status-badge");
-  updateHeaderUsersCountBadge();
   if (typeof updatePlagiarismAuthGateState === "function") updatePlagiarismAuthGateState();
-  if (!bar) return;
+  if (!bar) {
+    updateHeaderUsersCountBadge();
+    return;
+  }
 
   if (STATE.auth.isAdmin && normalizeEmail(STATE.auth.email) === OWNER_GOOGLE_EMAIL) {
     document.body.classList.add("is-admin", "is-logged-in");
     document.body.classList.remove("visitor-mode", "is-user");
-    const adminInitial = (STATE.auth.name || "V").trim().charAt(0).toUpperCase();
-    const adminAvatarHtml = STATE.auth.picture
-      ? `<div class="google-mini-avatar" style="overflow:hidden; padding:0;"><img src="${escapeHtml(STATE.auth.picture)}" alt="" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:cover; border-radius:50%;" /></div>`
-      : `<div class="google-mini-avatar">${escapeHtml(adminInitial)}</div>`;
+    const adminName = STATE.auth.name || "Vu Tien Lam";
+    const adminInitial = adminName.trim().charAt(0).toUpperCase();
+    const adminPic = STATE.auth.picture || "profile_photo.jpg";
+    const adminAvatarSm = `<span class="hdr-acct-avatar"><img src="${escapeHtml(adminPic)}" alt="${escapeHtml(adminInitial)}" referrerpolicy="no-referrer" onerror="this.remove(); this.parentElement.classList.add('is-initial'); this.parentElement.textContent='${escapeHtml(adminInitial)}';" /></span>`;
+    const adminAvatarLg = `<span class="hdr-acct-avatar is-lg"><img src="${escapeHtml(adminPic)}" alt="${escapeHtml(adminInitial)}" referrerpolicy="no-referrer" onerror="this.remove(); this.parentElement.classList.add('is-initial'); this.parentElement.textContent='${escapeHtml(adminInitial)}';" /></span>`;
+    const previewId = (window.AccessControl && typeof window.AccessControl.getPreviewRoleId === "function")
+      ? window.AccessControl.getPreviewRoleId()
+      : null;
+
     if (badge) {
       badge.innerHTML = `<span style="color:#16a34a; font-weight:700;">● Admin Mode Active (${OWNER_GOOGLE_EMAIL})</span>`;
     }
-    bar.innerHTML = `
-      <div class="owner-pill" title="Signed in as Administrator: ${OWNER_GOOGLE_EMAIL}">
-        ${adminAvatarHtml}
-        <span>🔒 Admin: <strong>${escapeHtml(STATE.auth.name || "Vu Tien Lam")}</strong> (<code>${OWNER_GOOGLE_EMAIL}</code>)</span>
-      </div>
-      <button class="btn btn-outline btn-sm btn-logout" style="background:#1e293b; color:#fca5a5; border-color:#334155; padding:4px 10px; font-size:12px;" onclick="signOutAdmin()" title="Log out to Public Viewer Mode">Log out</button>
-    `;
-    if (window.AccessControl && window.AccessControl.getPreviewRoleId() === "public") {
+
+    if (previewId === "public") {
       bar.innerHTML = `
         <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.1); color:#fff; border-color:#475569; padding:6px 12px; font-size:12.5px; border-radius:999px;" onclick="openAuthModal('register')">
           ✨ Register
@@ -5000,30 +5036,116 @@ function renderAuthHeader() {
           🔑 Sign In
         </button>
       `;
+    } else {
+      const previewShort = previewId
+        ? ((window.UserRbacEngine && window.UserRbacEngine.getAllRoles()[previewId]?.shortLabel) || previewId)
+        : "";
+      const previewPill = previewShort
+        ? `<span class="hdr-acct-preview-pill" title="Previewing site as ${escapeHtml(previewShort)}">👁️ ${escapeHtml(previewShort)}</span>`
+        : "";
+
+      bar.innerHTML = `
+        <div class="hdr-acct-menu">
+          <button type="button" class="hdr-acct-trigger is-admin" aria-haspopup="true" aria-expanded="false"
+            onclick="toggleHeaderAccountMenu(this, event)"
+            title="Admin: ${escapeHtml(adminName)} (${OWNER_GOOGLE_EMAIL})">
+            ${adminAvatarSm}
+            <span class="hdr-acct-label">🔒 Admin: <strong>${escapeHtml(adminName)}</strong></span>
+            ${previewPill}
+            <span class="hdr-acct-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="hdr-acct-dropdown" role="menu">
+            <div class="hdr-acct-hd">
+              ${adminAvatarLg}
+              <div class="hdr-acct-hd-info">
+                <div class="hdr-acct-hd-name">${escapeHtml(adminName)}</div>
+                <div class="hdr-acct-hd-email">${OWNER_GOOGLE_EMAIL}</div>
+                <span class="hdr-acct-hd-role is-admin">Super Admin</span>
+              </div>
+            </div>
+            <div class="hdr-acct-sep"></div>
+            <div class="hdr-acct-preview-row" onclick="event.stopPropagation()">
+              <label for="header-admin-preview-select" class="hdr-acct-preview-lbl">👁️ Preview As</label>
+              <select id="header-admin-preview-select" class="hdr-acct-preview-sel"
+                onchange="closeHeaderAccountMenu(); if(window.AccessControl) AccessControl.setPreviewRole(this.value)"
+                title="Preview the website as Public, Guest, or any Academic Lab Role">
+                <option value="normal">Admin (Normal)</option>
+              </select>
+            </div>
+            <div class="hdr-acct-sep"></div>
+            <button type="button" class="hdr-acct-item" role="menuitem" onclick="closeHeaderAccountMenu(); openAdminUsersModal()">
+              <span class="hdr-acct-item-left"><span class="hdr-acct-ico">👥</span> Users</span>
+              <span id="header-users-count-badge" class="hdr-acct-badge">0</span>
+            </button>
+            <button type="button" class="hdr-acct-item" role="menuitem" onclick="closeHeaderAccountMenu(); openAumCustomRolesModal(null, 'matrix')">
+              <span class="hdr-acct-item-left"><span class="hdr-acct-ico">🛡️</span> Role Control</span>
+            </button>
+            <button type="button" class="hdr-acct-item" role="menuitem" onclick="closeHeaderAccountMenu(); syncOrExportDataJson()">
+              <span class="hdr-acct-item-left"><span class="hdr-acct-ico">☁️</span> Sync data.json</span>
+            </button>
+            <div class="hdr-acct-sep"></div>
+            <button type="button" class="hdr-acct-item is-danger" role="menuitem" onclick="closeHeaderAccountMenu(); signOutAdmin()">
+              <span class="hdr-acct-item-left"><span class="hdr-acct-ico">🚪</span> Log out</span>
+            </button>
+          </div>
+        </div>
+      `;
     }
   } else if (STATE.auth.isLoggedIn) {
     document.body.classList.add("is-logged-in", "is-user");
     document.body.classList.remove("is-admin", "visitor-mode");
-    const initial = (STATE.auth.name || STATE.auth.email || "U").trim().charAt(0).toUpperCase();
-    const avatarHtml = STATE.auth.picture
-      ? `<div class="google-mini-avatar" style="background:#2563eb; overflow:hidden; padding:0;"><img src="${escapeHtml(STATE.auth.picture)}" alt="" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:cover; border-radius:50%;" /></div>`
-      : `<div class="google-mini-avatar" style="background:#2563eb;">${escapeHtml(initial)}</div>`;
-    const gTag = STATE.auth.googleLinked ? `<span title="Authenticated & Synced via Google OAuth 2.0 (${escapeHtml(STATE.auth.googleEmail || STATE.auth.email)})" style="color:#fde047;">🌐</span>` : "";
+    const uName = STATE.auth.name || STATE.auth.email || "User";
+    const initial = uName.trim().charAt(0).toUpperCase();
+    const avatarSm = STATE.auth.picture
+      ? `<span class="hdr-acct-avatar"><img src="${escapeHtml(STATE.auth.picture)}" alt="" referrerpolicy="no-referrer" /></span>`
+      : `<span class="hdr-acct-avatar is-user-initial">${escapeHtml(initial)}</span>`;
+    const avatarLg = STATE.auth.picture
+      ? `<span class="hdr-acct-avatar is-lg"><img src="${escapeHtml(STATE.auth.picture)}" alt="" referrerpolicy="no-referrer" /></span>`
+      : `<span class="hdr-acct-avatar is-lg is-user-initial">${escapeHtml(initial)}</span>`;
     const rbacRoleNow = (window.UserRbacEngine && typeof window.UserRbacEngine.getActiveEffectivePermissions === "function")
       ? window.UserRbacEngine.getActiveEffectivePermissions().role
       : null;
-    const roleChipHdr = rbacRoleNow
-      ? `<span class="hdr-role-chip" style="background:rgba(251,191,36,0.18); color:#fde68a; border:1px solid rgba(251,191,36,0.38); border-radius:999px; padding:1px 7px; font-size:10.5px; font-weight:700; margin-left:4px;">${escapeHtml(rbacRoleNow.shortLabel || rbacRoleNow.label)}</span>`
-      : "";
+    const roleShort = rbacRoleNow ? (rbacRoleNow.shortLabel || rbacRoleNow.label) : "Member";
+    const roleFull = rbacRoleNow ? rbacRoleNow.label : "Personal Account";
+
     if (badge) {
-      badge.innerHTML = `<span style="color:#2563eb; font-weight:700;">● ${escapeHtml(rbacRoleNow ? rbacRoleNow.label : "Personal Account")} (${escapeHtml(STATE.auth.email)})</span>`;
+      badge.innerHTML = `<span style="color:#2563eb; font-weight:700;">● ${escapeHtml(roleFull)} (${escapeHtml(STATE.auth.email)})</span>`;
     }
     bar.innerHTML = `
-      <div class="user-pill" onclick="openUserAccountModal()" title="Click to inspect your Researcher Profile, Role, Permissions &amp; Google Sync">
-        ${avatarHtml}
-        <span>👤 <strong>${escapeHtml(STATE.auth.name)}</strong>${roleChipHdr} ${gTag}</span>
+      <div class="hdr-acct-menu">
+        <button type="button" class="hdr-acct-trigger is-user" aria-haspopup="true" aria-expanded="false"
+          onclick="toggleHeaderAccountMenu(this, event)"
+          title="${escapeHtml(uName)} (${escapeHtml(STATE.auth.email)}) — ${escapeHtml(roleFull)}">
+          ${avatarSm}
+          <span class="hdr-acct-label"><strong>${escapeHtml(uName)}</strong></span>
+          <span class="hdr-acct-role-chip">${escapeHtml(roleShort)}</span>
+          <span class="hdr-acct-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="hdr-acct-dropdown" role="menu">
+          <div class="hdr-acct-hd">
+            ${avatarLg}
+            <div class="hdr-acct-hd-info">
+              <div class="hdr-acct-hd-name">${escapeHtml(uName)}</div>
+              <div class="hdr-acct-hd-email">${escapeHtml(STATE.auth.email || "")}</div>
+              <span class="hdr-acct-hd-role is-user">${escapeHtml(roleFull)}</span>
+            </div>
+          </div>
+          <div class="hdr-acct-sep"></div>
+          <button type="button" class="hdr-acct-item" role="menuitem" onclick="closeHeaderAccountMenu(); openUserAccountModal('profile')">
+            <span class="hdr-acct-item-left"><span class="hdr-acct-ico">👤</span> My Profile</span>
+          </button>
+          <button type="button" class="hdr-acct-item" role="menuitem" onclick="closeHeaderAccountMenu(); openUserAccountModal('permissions')">
+            <span class="hdr-acct-item-left"><span class="hdr-acct-ico">🛡️</span> My Permissions</span>
+          </button>
+          <button type="button" class="hdr-acct-item" role="menuitem" onclick="closeHeaderAccountMenu(); openUserAccountModal('sync')">
+            <span class="hdr-acct-item-left"><span class="hdr-acct-ico">🔄</span> Google Sync &amp; Activity</span>
+          </button>
+          <div class="hdr-acct-sep"></div>
+          <button type="button" class="hdr-acct-item is-danger" role="menuitem" onclick="closeHeaderAccountMenu(); signOutUser()">
+            <span class="hdr-acct-item-left"><span class="hdr-acct-ico">🚪</span> Log out</span>
+          </button>
+        </div>
       </div>
-      <button class="btn btn-outline btn-sm btn-logout" style="background:#1e293b; color:#fca5a5; border-color:#334155; padding:4px 10px; font-size:12px;" onclick="signOutUser()" title="Log out">Log out</button>
     `;
   } else {
     document.body.classList.remove("is-admin", "is-logged-in", "is-user");
@@ -5040,6 +5162,7 @@ function renderAuthHeader() {
       </button>
     `;
   }
+  updateHeaderUsersCountBadge();
   if (window.UserRbacEngine && typeof window.UserRbacEngine.applyActiveRbacToDom === "function") {
     window.UserRbacEngine.applyActiveRbacToDom();
   }

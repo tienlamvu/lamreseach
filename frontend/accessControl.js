@@ -998,21 +998,22 @@
 
   function _renderAdminPreviewControls(ctx) {
     const realAdmin = isRealStrictAdmin();
-    // 1) Compact Header Switcher (visible ONLY to real Admin)
+    const rbac = _rbac();
+    const roles = rbac ? rbac.getRolesList().filter(r => r.id !== "super_admin") : [];
+    const curVal = _previewRoleId || "normal";
+    const optsHtml = [
+      `<option value="normal"${curVal === "normal" ? " selected" : ""}>Admin (Normal)</option>`,
+      `<option value="public"${curVal === "public" ? " selected" : ""}>🌐 Public (Visitor)</option>`,
+      ...roles.map(r => `<option value="${_esc(r.id)}"${curVal === r.id ? " selected" : ""}>🎭 ${_esc(r.shortLabel || r.label)}</option>`)
+    ].join("");
+
+    // 1) Compact Header Switcher inside Admin Account Dropdown (visible ONLY to real Admin)
     const hdrWrap = document.getElementById("header-admin-preview-wrap");
     const hdrSel = document.getElementById("header-admin-preview-select");
     if (hdrWrap) {
       hdrWrap.style.display = realAdmin ? "inline-flex" : "none";
     }
     if (hdrSel && realAdmin) {
-      const rbac = _rbac();
-      const roles = rbac ? rbac.getRolesList().filter(r => r.id !== "super_admin") : [];
-      const curVal = _previewRoleId || "normal";
-      const optsHtml = [
-        `<option value="normal"${curVal === "normal" ? " selected" : ""}>👁️ Preview: Admin</option>`,
-        `<option value="public"${curVal === "public" ? " selected" : ""}>🌐 Public (Visitor)</option>`,
-        ...roles.map(r => `<option value="${_esc(r.id)}"${curVal === r.id ? " selected" : ""}>🎭 ${_esc(r.shortLabel || r.label)}</option>`)
-      ].join("");
       if (hdrSel.dataset.sig !== optsHtml) {
         hdrSel.innerHTML = optsHtml;
         hdrSel.dataset.sig = optsHtml;
@@ -1020,7 +1021,7 @@
       hdrSel.value = curVal;
     }
 
-    // 2) Prominent Top Preview Banner when Admin is previewing a role
+    // 2) Prominent Top Preview Banner when Admin is previewing a role (includes inline role switcher!)
     const banner = document.getElementById("rbac-preview-role-banner");
     if (banner) {
       if (realAdmin && _previewRoleId) {
@@ -1033,7 +1034,11 @@
             👁️ <strong>Previewing site as <span class="badge badge-amber" style="font-size:11px; margin:0 3px;">${_esc(lbl)}</span></strong> — Navbar, tools, Blog/Editorial Desk, Calendar, and route guards reflect this role live.
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;" onclick="AccessControl.setPreviewRole(null); openAumCustomRolesModal(null, 'matrix');">⚙️ Edit Access Policy</button>
+            <select class="aum-select" style="width:auto; min-width:142px; font-size:11.6px; padding:4px 8px; background:#fff;"
+              onchange="AccessControl.setPreviewRole(this.value)" title="Switch preview role live">
+              ${optsHtml}
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;" onclick="AccessControl.setPreviewRole(null); openAumCustomRolesModal(null, 'matrix');">⚙️ Role Control</button>
             <button type="button" class="btn btn-primary btn-sm" style="background:#b45309; border-color:#b45309;" onclick="AccessControl.setPreviewRole(null)">✕ Exit Preview</button>
           </div>
         `;

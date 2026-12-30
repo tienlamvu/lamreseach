@@ -171,7 +171,7 @@
     min-width: 0 !important;
   }
 
-  /* Row A: Identity Pill + Log Out (or Register + Sign In) on one crisp line */
+  /* Row A: Unified Account Capsule (or Register + Sign In when logged out) */
   .google-auth-bar {
     order: 1 !important;
     flex: 1 1 100% !important;
@@ -181,8 +181,28 @@
     display: flex !important;
     flex-wrap: nowrap !important;
     align-items: center !important;
-    justify-content: space-between !important;
+    justify-content: flex-end !important;
     gap: 6px !important;
+  }
+
+  .hdr-acct-menu {
+    width: 100% !important;
+  }
+  .hdr-acct-trigger {
+    width: 100% !important;
+    justify-content: space-between !important;
+    min-height: 36px !important;
+    padding: 4px 12px 4px 5px !important;
+  }
+  .hdr-acct-label {
+    flex: 1 1 auto !important;
+    max-width: none !important;
+  }
+  .hdr-acct-dropdown {
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
   }
 
   .google-auth-bar .owner-pill,

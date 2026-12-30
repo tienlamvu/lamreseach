@@ -5,14 +5,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=416"
-    onerror="this.href='/static/styles.css?v=416'" />
+  <link rel="stylesheet" href="styles.css?v=417"
+    onerror="this.href='/static/styles.css?v=417'" />
   <link rel="stylesheet" href="vaspan.css?v=402"
     onerror="this.href='/static/vaspan.css?v=402'" />
   <link rel="stylesheet" href="tb_studio.css?v=414"
     onerror="this.href='/static/tb_studio.css?v=414'" />
-  <link rel="stylesheet" href="mobile-responsive.css?v=392"
-    onerror="this.href='/static/mobile-responsive.css?v=392'" />
+  <link rel="stylesheet" href="mobile-responsive.css?v=417"
+    onerror="this.href='/static/mobile-responsive.css?v=417'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -147,30 +147,8 @@
         })();
       </script>
 
-      <div style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap;">
-        <!-- Admin "Preview As Role" Switcher (Strictly Visible to Real Admin Only) -->
-        <div id="header-admin-preview-wrap" class="header-admin-preview-wrap" style="display:none; align-items:center;">
-          <select id="header-admin-preview-select" class="header-preview-select"
-            onchange="if(window.AccessControl) AccessControl.setPreviewRole(this.value)"
-            title="Preview the entire website as Public (Not Signed In), Guest, or any Academic Lab Role">
-            <option value="normal">👁️ Preview: Admin (Normal)</option>
-          </select>
-        </div>
-
-        <!-- Topbar Admin Controls: User Accounts Directory & Sync/Export data.json (Strict Admin Only) -->
-        <div class="quick-doi-bar strict-admin-only header-admin-controls" style="display:flex; align-items:center; gap:6px; flex-wrap:nowrap;">
-          <button type="button" class="btn btn-outline strict-admin-only header-admin-chip"
-            onclick="openAdminUsersModal()" title="Inspect Registered Personal User Accounts &amp; Content Updates">
-            👥 Users <span id="header-users-count-badge" class="header-admin-badge">0</span>
-          </button>
-          <button type="button" class="btn btn-outline strict-admin-only header-admin-chip"
-            onclick="syncOrExportDataJson()" title="Direct Cloud Sync to GitHub or Export data.json">
-            ☁️ Sync data.json
-          </button>
-        </div>
-
-        <!-- User / Admin Account Auth Bar -->
-
+      <div class="header-right-slot" style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap;">
+        <!-- Unified Account / Admin Hover Menu Bar (or Register / Sign In when logged out) -->
         <div class="google-auth-bar" id="google-auth-bar"></div>
       </div>
     </div>
@@ -16842,9 +16820,9 @@
     onerror="this.src='/static/dashboard_studio.js?v=381'"></script>
   <script src="weekly_report_studio.js?v=397"
     onerror="this.src='/static/weekly_report_studio.js?v=397'"></script>
-  <script src="app.js?v=415" onerror="this.src='/static/app.js?v=415'"></script>
+  <script src="app.js?v=417" onerror="this.src='/static/app.js?v=417'"></script>
   <script src="user_rbac_engine.js?v=415" onerror="this.src='/static/user_rbac_engine.js?v=415'"></script>
-  <script src="accessControl.js?v=416" onerror="this.src='/static/accessControl.js?v=416'"></script>
+  <script src="accessControl.js?v=417" onerror="this.src='/static/accessControl.js?v=417'"></script>
   <script src="user_manager_pro.js?v=416" onerror="this.src='/static/user_manager_pro.js?v=416'"></script>
   <script src="journals_catalog.js?v=375"
     onerror="this.src='/static/journals_catalog.js?v=375'"></script>
