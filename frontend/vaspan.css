@@ -26,6 +26,24 @@
 }
 
 /* Tree dot indicator for folders containing VASP files */
+/* VaspAn Sidebar & Tree Polish (100% CastAn Materials Studio Parity) */
+#tab-vaspan .castep-sb-mode-btn:focus,
+#tab-vaspan .castep-tree-toggle:focus,
+#tab-vaspan .castep-tree-tool-btn:focus,
+#tab-vaspan .castep-tree-act-btn:focus {
+  outline: none;
+}
+#tab-vaspan .castep-sb-mode-btn:focus-visible,
+#tab-vaspan .castep-tree-tool-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(180, 83, 9, 0.28);
+}
+#tab-vaspan .castep-tree-perm-pill {
+  cursor: pointer;
+}
+#tab-vaspan .castep-tree-perm-pill:hover {
+  background: #fde68a;
+  border-color: #f59e0b;
+}
 .vaspan-tree-vasp-dot {
   width: 7px;
   height: 7px;

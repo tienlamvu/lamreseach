@@ -103,7 +103,7 @@
 
   const STATE = {
     initialized: false,
-    sidebarMode: "runs", // "tree" | "runs"
+    sidebarMode: "tree", // "tree" | "runs"
     activeStagePane: "builder", // builder | electronic | transport | optics | aimd | magelastic | potential | chdiff | convergence | input | multirun
     activeVestaDock: "style", // style | cell | strain | adsorb | objects
     activeVestaBottom: "output", // output | coords | export
@@ -546,27 +546,28 @@
       try { struct = S.parseAnyStructure(structCand.text, structCand.name); } catch (e) { appendLog(`⚠️ Structure parse warning: ${e.message}`); }
     }
 
-    // 2. Parse available VASP outputs cleanly
-    const osz = byLow["oszicar"] ? P.parseVaspOszicar(byLow["oszicar"].text) : null;
-    const out = byLow["outcar"] ? P.parseVaspOutcar(byLow["outcar"].text) : null;
-    const vr = byLow["vasprun.xml"] ? P.parseVaspVasprunXml(byLow["vasprun.xml"].text) : null;
+    // 2. Parse available VASP outputs cleanly (fault-tolerant for running/partial VASP folders!)
+    const safe = (fn) => { try { return fn(); } catch (_) { return null; } };
+    const osz = byLow["oszicar"] ? safe(() => P.parseVaspOszicar(byLow["oszicar"].text)) : null;
+    const out = byLow["outcar"] ? safe(() => P.parseVaspOutcar(byLow["outcar"].text)) : null;
+    const vr = byLow["vasprun.xml"] ? safe(() => P.parseVaspVasprunXml(byLow["vasprun.xml"].text)) : null;
     const efermi = out?.efermi ?? vr?.efermi ?? 0;
 
     const kptText = byLow["kpoints"] ? byLow["kpoints"].text : "";
-    let band = byLow["eigenval"] ? P.parseVaspEigenval(byLow["eigenval"].text, kptText, efermi, struct?.lattice) : null;
+    let band = byLow["eigenval"] ? safe(() => P.parseVaspEigenval(byLow["eigenval"].text, kptText, efermi, struct?.lattice)) : null;
     if (band && byLow["procar"]) {
-      const pro = P.parseVaspProcar(byLow["procar"].text);
+      const pro = safe(() => P.parseVaspProcar(byLow["procar"].text));
       if (pro) band.procar = pro;
     }
-    const dos = byLow["doscar"] ? P.parseVaspDoscar(byLow["doscar"].text, struct) : null;
-    const locpot = byLow["locpot"] ? P.parseVaspGridFile(byLow["locpot"].text, "LOCPOT", efermi) : null;
-    const bader = byLow["acf.dat"] ? P.parseVaspBaderAcf(byLow["acf.dat"].text, struct, STATE.config.xcFamily) : null;
-    const chgdiff = (byLow["chgcar"] || byLow["parchg"]) ? P.parseVaspGridFile((byLow["chgcar"] || byLow["parchg"]).text, "CHGCAR", 0) : null;
-    const elf = byLow["elfcar"] ? P.parseVaspGridFile(byLow["elfcar"].text, "ELFCAR", 0) : null;
+    const dos = byLow["doscar"] ? safe(() => P.parseVaspDoscar(byLow["doscar"].text, struct)) : null;
+    const locpot = byLow["locpot"] ? safe(() => P.parseVaspGridFile(byLow["locpot"].text, "LOCPOT", efermi)) : null;
+    const bader = byLow["acf.dat"] ? safe(() => P.parseVaspBaderAcf(byLow["acf.dat"].text, struct, STATE.config.xcFamily)) : null;
+    const chgdiff = (byLow["chgcar"] || byLow["parchg"]) ? safe(() => P.parseVaspGridFile((byLow["chgcar"] || byLow["parchg"]).text, "CHGCAR", 0)) : null;
+    const elf = byLow["elfcar"] ? safe(() => P.parseVaspGridFile(byLow["elfcar"].text, "ELFCAR", 0)) : null;
     const phonon = byLow["total_dos.dat"]
-      ? P.parsePhonopyDos(byLow["total_dos.dat"].text)
-      : (byLow["outcar"] ? P.parseVaspPhononOutcar(byLow["outcar"].text) : null);
-    const aimd = byLow["xdatcar"] ? P.parseVaspXdatcar(byLow["xdatcar"].text, STATE.config.POTIM || 1.0) : null;
+      ? safe(() => P.parsePhonopyDos(byLow["total_dos.dat"].text))
+      : (byLow["outcar"] ? safe(() => P.parseVaspPhononOutcar(byLow["outcar"].text)) : null);
+    const aimd = byLow["xdatcar"] ? safe(() => P.parseVaspXdatcar(byLow["xdatcar"].text, STATE.config.POTIM || 1.0)) : null;
     const optics = vr?.optics || out?.optics || null;
 
     const sp = struct ? S.getSpeciesSummary(struct) : { formula: folderName || "VASP Run" };
@@ -825,7 +826,7 @@
     const demos = paw ? Object.entries(paw.DEMO_STRUCTURES) : [];
     const total = STATE.loadedRuns.length + demos.length;
     if (cnt) cnt.textContent = String(total);
-    if (badge) badge.textContent = `${STATE.loadedRuns.length} local · ${demos.length} demos`;
+    if (badge) badge.textContent = STATE.loadedRuns.length ? `${STATE.loadedRuns.length} runs` : `${demos.length} demos`;
     if (!el) return;
 
     const q = (document.getElementById("vaspan-sidebar-search")?.value || "").trim().toLowerCase();
@@ -1152,16 +1153,23 @@
 
   // ---------- Stage & Dock Switching ----------
   function switchSidebarMode(mode) {
-    STATE.sidebarMode = mode;
-    document.getElementById("vaspan-sb-tab-tree")?.classList.toggle("active", mode === "tree");
-    document.getElementById("vaspan-sb-tab-runs")?.classList.toggle("active", mode === "runs");
+    const next = mode === "tree" ? "tree" : "runs";
+    STATE.sidebarMode = next;
+    document.getElementById("vaspan-sb-tab-tree")?.classList.toggle("active", next === "tree");
+    document.getElementById("vaspan-sb-tab-runs")?.classList.toggle("active", next === "runs");
     const tt = document.getElementById("vaspan-tree-toolbar");
     const tc = document.getElementById("vaspan-tree-container");
     const rl = document.getElementById("vaspan-runs-list");
-    if (tt) tt.style.display = mode === "tree" ? "flex" : "none";
-    if (tc) tc.style.display = mode === "tree" ? "block" : "none";
-    if (rl) rl.style.display = mode === "runs" ? "block" : "none";
-    if (mode === "tree" && global.VASPAN_TREE) global.VASPAN_TREE.renderTree();
+    if (tt) tt.style.display = next === "tree" ? "flex" : "none";
+    if (tc) tc.style.display = next === "tree" ? "block" : "none";
+    if (rl) rl.style.display = next === "runs" ? "block" : "none";
+    const sInp = document.getElementById("vaspan-sidebar-search");
+    if (sInp) {
+      sInp.placeholder = next === "tree"
+        ? "Filter loaded folders & files in tree..."
+        : "Search VASP run name, material, demo...";
+    }
+    if (next === "tree" && global.VASPAN_TREE) global.VASPAN_TREE.renderTree();
     else renderRunsSidebar();
   }
 
@@ -1472,33 +1480,71 @@
 
       <!-- Main Full-Page 2-Column Workbench (Identical to CastAn) -->
       <div class="castep-studio-workbench">
-        <!-- LEFT SIDEBAR: Local Machine VASP Explorer Tree & Runs/Demos -->
+        <!-- LEFT SIDEBAR: Local Machine VASP Explorer Tree & Runs/Demos (100% CastAn Parity) -->
         <aside class="castep-jobs-sidebar">
           <div class="castep-sidebar-head">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <span style="font-weight:800; font-size:13.5px; color:#0f172a;">📁 Local Machine VASP</span>
-              <span id="vaspan-jobs-total-badge" class="badge badge-blue">5 demos</span>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">
+              <span style="font-weight:800; font-size:13px; color:#0f172a; white-space:nowrap;">📁 Local Machine VASP</span>
+              <span id="vaspan-jobs-total-badge" class="badge badge-blue" style="white-space:nowrap; flex-shrink:0;">5 demos</span>
             </div>
-            <div class="castep-sb-mode-tabs" role="tablist">
-              <button type="button" id="vaspan-sb-tab-tree" class="castep-sb-mode-btn" role="tab" onclick="VASPAN_APP.switchSidebarMode('tree')">
-                🌳 Tree <span id="vaspan-sb-roots-count" class="castep-sb-count-chip">0</span>
+
+            <!-- 2-Mode Switcher: Materials Studio Folder Tree vs Loaded Runs/Demos -->
+            <div class="castep-sb-mode-tabs" role="tablist" aria-label="VASP Sidebar View Mode">
+              <button type="button" id="vaspan-sb-tab-tree" class="castep-sb-mode-btn active" role="tab"
+                onclick="VASPAN_APP.switchSidebarMode('tree')" title="Browse mounted root folders &amp; subfolders like Materials Studio Project Explorer">
+                🌳 Folder Tree <span id="vaspan-sb-roots-count" class="castep-sb-count-chip">0</span>
               </button>
-              <button type="button" id="vaspan-sb-tab-runs" class="castep-sb-mode-btn active" role="tab" onclick="VASPAN_APP.switchSidebarMode('runs')">
+              <button type="button" id="vaspan-sb-tab-runs" class="castep-sb-mode-btn" role="tab"
+                onclick="VASPAN_APP.switchSidebarMode('runs')" title="View loaded local VASP runs &amp; built-in demo datasets">
                 📋 Runs <span id="vaspan-sb-runs-count" class="castep-sb-count-chip">5</span>
               </button>
             </div>
-            <div id="vaspan-tree-toolbar" class="castep-tree-toolbar" style="display:none;">
-              <button type="button" class="btn btn-primary btn-sm castep-tree-mount-btn" onclick="VASPAN_TREE.mountRootFolder()">🌳 + Mount Root</button>
-              <button type="button" class="castep-tree-tool-btn" onclick="VASPAN_TREE.refreshActiveRoots()" title="Refresh expanded folders">↻</button>
-              <button type="button" class="castep-tree-tool-btn" onclick="VASPAN_TREE.collapseAll()" title="Collapse all subfolders">⊟</button>
-              <button type="button" id="vaspan-tree-filter-btn" class="castep-tree-tool-btn" onclick="VASPAN_TREE.toggleVaspOnly()" title="Filter VASP files only">VASP</button>
+
+            <!-- Directory Path Bar (OS Bridge / Local Server Drive & Folder Scan) -->
+            <div style="display:flex; gap:4px; margin-top:7px;">
+              <input type="text" id="vaspan-root-path-input" class="castep-input" value=""
+                placeholder="Drive / path (e.g. D:\ or Mount)..."
+                onkeydown="if(event.key==='Enter'){event.preventDefault();VASPAN_TREE.scanPathOrMount();}"
+                style="font-size:11.5px; font-family:monospace;" />
+              <button type="button" class="btn btn-outline btn-sm"
+                style="padding:4px 8px; font-size:11.5px; white-space:nowrap;"
+                onclick="VASPAN_TREE.scanPathOrMount()">Scan</button>
             </div>
-            <div style="margin-top:7px;">
-              <input type="text" id="vaspan-sidebar-search" class="castep-input" placeholder="Filter folders, runs or demos..." oninput="VASPAN_APP.onSidebarSearch(this.value)" style="font-size:12px;" />
+
+            <!-- TREE EXPLORER MODE TOOLBAR -->
+            <div id="vaspan-tree-toolbar" class="castep-tree-toolbar">
+              <button type="button" class="btn btn-primary btn-sm castep-tree-mount-btn"
+                onclick="VASPAN_TREE.mountRootFolder()"
+                title="Mount any workspace root folder or drive from your computer to browse subfolders lazily on demand">
+                🌳 + Mount Root
+              </button>
+              <button type="button" class="castep-tree-tool-btn"
+                onclick="VASPAN_TREE.refreshActiveRoots()" title="Refresh expanded folders from disk">↻</button>
+              <button type="button" class="castep-tree-tool-btn"
+                onclick="VASPAN_TREE.collapseAll()" title="Collapse all subfolders">⊟</button>
+              <button type="button" id="vaspan-tree-filter-btn" class="castep-tree-tool-btn"
+                onclick="VASPAN_TREE.toggleVaspOnly()" title="Showing all files (click to show VASP / DFT files only)">DFT</button>
+            </div>
+
+            <button type="button" class="btn btn-outline btn-sm"
+              style="width:100%; margin-top:7px; font-size:11.5px; font-weight:700; color:#0369a1; border-color:#7dd3fc; background:#f0f9ff;"
+              onclick="VASPAN_APP.switchStagePane('terminal')">
+              💻 Local OS Terminal &amp; Bridge
+            </button>
+
+            <!-- Unified Search Box (filters Tree in Explorer mode or Runs in Runs mode) -->
+            <div style="display:flex; gap:6px; align-items:center; margin-top:7px;">
+              <input type="text" id="vaspan-sidebar-search" class="castep-input"
+                placeholder="Filter loaded folders &amp; files in tree..."
+                oninput="VASPAN_APP.onSidebarSearch(this.value)" style="font-size:12px;" />
             </div>
           </div>
-          <div class="castep-tree-container" id="vaspan-tree-container" style="display:none;"></div>
-          <div class="castep-jobs-list" id="vaspan-runs-list"></div>
+
+          <!-- Scrollable Materials Studio Explorer Tree -->
+          <div class="castep-tree-container" id="vaspan-tree-container"></div>
+
+          <!-- Scrollable Runs & Built-In Demos List -->
+          <div class="castep-jobs-list" id="vaspan-runs-list" style="display:none;"></div>
         </aside>
 
         <!-- RIGHT MAIN STAGE -->
