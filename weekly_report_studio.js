@@ -52,9 +52,63 @@ const WR_STUDIO = {
   snapEnabled: (() => { try { return localStorage.getItem("wr_snap_enabled") !== "0"; } catch (_) { return true; } })(),
   aspectLock: (() => { try { return localStorage.getItem("wr_aspect_lock") !== "0"; } catch (_) { return true; } })(),
   savedVisRange: null,
-  activeTableCellId: null
+  activeTableCellId: null,
+  _cleanDeckId: null,
+  _cleanFingerprint: "",
+  _hasUserEdits: false
 };
 window.WR_STUDIO = WR_STUDIO;
+
+function _wrDeckContentFingerprint(deck) {
+  if (!deck) return "";
+  try {
+    const normSlides = (Array.isArray(deck.slides) ? deck.slides : []).map(sl => ({
+      id: sl?.id || "",
+      title: String(sl?.title ?? ""),
+      layout: sl?.layout || "auto",
+      notes: String(sl?.notes ?? ""),
+      blocks: (Array.isArray(sl?.blocks) ? sl.blocks : []).map(b => {
+        if (!b || typeof b !== "object") return null;
+        const copy = {};
+        for (const k of Object.keys(b).sort()) {
+          if (k === "_omittedLargeImg" || k === "_imgVer" || k === "_hasOrigIdb" || k === "_origSrc") continue;
+          if (k === "src" && typeof b.src === "string" && b.src.length > 256) {
+            // Normalize image src by imgKey so background IndexedDB hydration (compact preview -> lossless PNG)
+            // does NOT falsely look like a user edit, while replacing/cropping an image (new imgKey/wPx/hPx) DOES!
+            copy.src = b.imgKey ? `idb:${b.imgKey}` : `len:${b.src.length}:${b.src.slice(0, 48)}:${b.src.slice(-24)}`;
+          } else {
+            copy[k] = b[k];
+          }
+        }
+        return copy;
+      })
+    }));
+    return JSON.stringify({
+      name: String(deck.name ?? ""),
+      coverTitle: String(deck.coverTitle ?? ""),
+      presenter: String(deck.presenter ?? ""),
+      reportDate: String(deck.reportDate ?? ""),
+      autoDate: Boolean(deck.autoDate),
+      coverTopics: Array.isArray(deck.coverTopics) ? deck.coverTopics.map(t => String(t ?? "")) : [],
+      eqExportMode: deck.eqExportMode || "omml",
+      slides: normSlides
+    });
+  } catch (_) {
+    return "";
+  }
+}
+
+function _wrMarkDeckClean(deck) {
+  WR_STUDIO._cleanDeckId = deck?.id || null;
+  WR_STUDIO._cleanFingerprint = deck ? _wrDeckContentFingerprint(deck) : "";
+  WR_STUDIO._hasUserEdits = false;
+}
+
+function _wrHasDeckChanged(deck) {
+  if (!deck) return false;
+  if (!WR_STUDIO._cleanDeckId || WR_STUDIO._cleanDeckId !== deck.id) return Boolean(WR_STUDIO._hasUserEdits);
+  return _wrDeckContentFingerprint(deck) !== WR_STUDIO._cleanFingerprint;
+}
 
 // ============================================================================
 // PERSISTENT INDEXEDDB IMAGE VAULT + NON-DESTRUCTIVE SMART SYNC ENGINE (v396)
@@ -2512,7 +2566,8 @@ function _wrCommitCloudLibraryToState(cloudLib, ownerKey, pushCloud, customToast
 
     const savePill = document.getElementById("wr-save-status-pill");
     if (savePill) {
-      const hm = _wrFormatKstTimestamp(Date.now()).slice(-5);
+      const ts = Number(WR_STUDIO.deck?.updatedAtMs) || Date.now();
+      const hm = _wrFormatKstTimestamp(ts).slice(-5);
       savePill.textContent = `✓ Saved ${hm}`;
     }
 
@@ -2619,9 +2674,15 @@ function wrSaveLibrary(pushCloud = false, customToast = "") {
 }
 window.wrSaveLibrary = wrSaveLibrary;
 
-function wrSaveDeck(pushCloud = false) {
+function wrSaveDeck(pushCloud = false, opts = {}) {
   if (!WR_STUDIO.deck) return wrSaveLibrary(pushCloud);
   const d = WR_STUDIO.deck;
+  const hasRealChanges = Boolean(opts.forceTouch) || _wrHasDeckChanged(d);
+  if (!hasRealChanges) {
+    if (!pushCloud) return Promise.resolve();
+    const lastStr = d.updatedAtMs ? _wrFormatKstTimestamp(d.updatedAtMs) : "";
+    return wrSaveLibrary(true, `✓ No changes — synced (Last updated ${lastStr})`);
+  }
   const today = _wrTodayDotDate();
   if (d.autoDate) {
     d.reportDate = today;
@@ -2634,11 +2695,13 @@ function wrSaveDeck(pushCloud = false) {
   d._savedAtMs = now;
   if (!d.id) d.id = _wrUid("wr");
   if (!WR_STUDIO.activeReportId) WR_STUDIO.activeReportId = d.id;
+  _wrMarkDeckClean(d);
   return wrSaveLibrary(pushCloud, `💾 Saved "${d.name || d.coverTitle}" & synced!`);
 }
 window.wrSaveDeck = wrSaveDeck;
 
 function _wrScheduleAutoSave() {
+  WR_STUDIO._hasUserEdits = true;
   clearTimeout(WR_STUDIO.saveTimer);
   WR_STUDIO.saveTimer = setTimeout(() => wrSaveDeck(false), 600);
 }
@@ -2687,7 +2750,7 @@ function wrImportDeckJson(inputEl) {
       WR_STUDIO.activeReportId = curId;
       WR_STUDIO.activeSlideIndex = 0;
       WR_STUDIO.selectedBlockId = null;
-      wrSaveDeck(false);
+      wrSaveDeck(false, { forceTouch: true });
       wrStudioRender();
       if (typeof showToast === "function") showToast(`📂 Replaced current report from backup (${WR_STUDIO.deck.slides.length + 1} slides)!`, "success");
     } catch (e) {
@@ -2725,6 +2788,7 @@ function wrImportReportIntoLibrary(inputEl) {
       WR_STUDIO.selectedBlockId = null;
       WR_STUDIO.undoStack = [];
       WR_STUDIO.redoStack = [];
+      _wrMarkDeckClean(newRep);
       wrSaveLibrary(false);
       wrStudioRender();
       if (typeof showToast === "function") showToast(`📂 Imported "${newRep.name}" into your Weekly Reports Library!`, "success");
@@ -2790,8 +2854,14 @@ function wrOpenReportById(repId, opts = {}) {
   WR_STUDIO.selectedBlockId = null;
   WR_STUDIO.undoStack = [];
   WR_STUDIO.redoStack = [];
-  // Hydrate full-resolution images from IndexedDB immediately on open
-  wrHydrateDeckImagesFromIdb(rep, { reRender: true });
+  clearTimeout(WR_STUDIO.saveTimer);
+  _wrMarkDeckClean(rep);
+  // Hydrate full-resolution images from IndexedDB immediately on open (does NOT mark deck dirty!)
+  wrHydrateDeckImagesFromIdb(rep, { reRender: true }).then((hydrated) => {
+    if (hydrated && !WR_STUDIO._hasUserEdits && WR_STUDIO.deck && WR_STUDIO.deck.id === rep.id) {
+      _wrMarkDeckClean(rep);
+    }
+  });
 
   if (opts.present) {
     wrOpenPresentModal(0);
@@ -2804,7 +2874,8 @@ function wrOpenReportById(repId, opts = {}) {
 window.wrOpenReportById = wrOpenReportById;
 
 function wrBackToLibraryHome() {
-  if (WR_STUDIO.deck && WR_STUDIO.activeReportId) {
+  clearTimeout(WR_STUDIO.saveTimer);
+  if (WR_STUDIO.deck && WR_STUDIO.activeReportId && _wrHasDeckChanged(WR_STUDIO.deck)) {
     wrSaveDeck(false);
   }
   WR_STUDIO.viewMode = "home";
@@ -2883,19 +2954,29 @@ function wrConfirmReportMetaModal() {
   if (st.mode === "rename" && st.repId) {
     const rep = WR_STUDIO.library.find(r => r.id === st.repId);
     if (rep) {
-      rep.name = nameVal || `${rep.coverTitle || "Weekly report"} (${dateDot})`;
-      rep.presenter = presVal;
-      rep.reportDate = dateDot;
-      rep.autoDate = (dateDot === todayDot);
-      if (topicVal) {
-        rep.coverTopics = [topicVal, ...(rep.coverTopics || []).slice(1)];
+      const nextName = nameVal || `${rep.coverTitle || "Weekly report"} (${dateDot})`;
+      const dateChanged = dateDot !== (rep.reportDate || "");
+      const nextAuto = dateChanged ? (dateDot === todayDot) : Boolean(rep.autoDate);
+      const nextTopics = topicVal ? [topicVal, ...(rep.coverTopics || []).slice(1)] : (rep.coverTopics || []);
+      const metaChanged =
+        nextName !== (rep.name || "") ||
+        presVal !== (rep.presenter || "") ||
+        dateChanged ||
+        JSON.stringify(nextTopics) !== JSON.stringify(rep.coverTopics || []);
+      if (metaChanged) {
+        rep.name = nextName;
+        rep.presenter = presVal;
+        rep.reportDate = dateDot;
+        rep.autoDate = nextAuto;
+        rep.coverTopics = nextTopics;
+        rep.updatedAtMs = Date.now();
+        rep._savedAtMs = rep.updatedAtMs;
+        if (WR_STUDIO.deck && WR_STUDIO.deck.id === rep.id) _wrMarkDeckClean(rep);
+        wrSaveLibrary(false);
+        if (typeof showToast === "function") showToast(`✏️ Updated "${rep.name}"!`, "success");
       }
-      rep.updatedAtMs = Date.now();
-      rep._savedAtMs = rep.updatedAtMs;
-      wrSaveLibrary(false);
       wrCloseReportMetaModal();
       wrStudioRender();
-      if (typeof showToast === "function") showToast(`✏️ Updated "${rep.name}"!`, "success");
     }
     return;
   }
@@ -2922,6 +3003,7 @@ function wrConfirmReportMetaModal() {
     wrAutoFillFromDb(false);
     if (topicVal) newRep.coverTopics = [topicVal];
   }
+  _wrMarkDeckClean(newRep);
   wrSaveLibrary(false);
   wrStudioRender();
   if (typeof showToast === "function") showToast(`✨ Created "${newRep.name}" — ready to edit!`, "success");
@@ -2947,6 +3029,7 @@ function wrDuplicateReportInLibrary(repId, openInEditor = false) {
     WR_STUDIO.viewMode = "editor";
     WR_STUDIO.activeSlideIndex = 0;
     WR_STUDIO.selectedBlockId = null;
+    _wrMarkDeckClean(copy);
   }
   wrSaveLibrary(false);
   wrStudioRender();
@@ -2994,7 +3077,7 @@ async function wrExportReportPptxFromLibrary(repId) {
   WR_STUDIO.deck = rep;
   WR_STUDIO.activeReportId = rep.id;
   try {
-    await wrExportPptx();
+    await wrExportPptx({ fromLibrary: true });
   } finally {
     WR_STUDIO.deck = prevDeck;
     WR_STUDIO.activeReportId = prevId;
@@ -3244,7 +3327,7 @@ async function wrAdminExportMemberReportPptx(userEmail, repId) {
   WR_STUDIO.deck = target;
   WR_STUDIO.activeReportId = target.id;
   try {
-    await wrExportPptx();
+    await wrExportPptx({ fromLibrary: true });
   } finally {
     WR_STUDIO.deck = prevDeck;
     WR_STUDIO.activeReportId = prevId;
@@ -4567,23 +4650,18 @@ function wrStudioRender() {
 
   const deck = WR_STUDIO.deck;
   const isVis = WR_STUDIO.editorMode !== "code";
-
-  if (deck.autoDate) {
-    const today = _wrTodayDotDate();
-    deck.reportDate = today;
-    deck.lastUpdated = today;
-  }
+  const dispDate = deck.autoDate ? _wrTodayDotDate() : deck.reportDate;
 
   const nameInp = document.getElementById("wr-active-report-name");
   if (nameInp && document.activeElement !== nameInp && nameInp.value !== (deck.name || "")) {
-    nameInp.value = deck.name || `${deck.coverTitle} (${deck.reportDate})`;
+    nameInp.value = deck.name || `${deck.coverTitle} (${dispDate})`;
   }
   const savePill = document.getElementById("wr-save-status-pill");
   if (savePill && deck.updatedAtMs) {
     savePill.textContent = `✓ Saved ${_wrFormatKstTimestamp(deck.updatedAtMs).slice(-5)}`;
   }
   const dateBadge = document.getElementById("wr-top-date-pill");
-  if (dateBadge) dateBadge.textContent = `📅 ${deck.reportDate}${deck.autoDate ? " · Auto" : ""}`;
+  if (dateBadge) dateBadge.textContent = `📅 ${dispDate}${deck.autoDate ? " · Auto" : ""}`;
   const countBadge = document.getElementById("wr-top-count-pill");
   if (countBadge) countBadge.textContent = `📑 ${deck.slides.length + 1} slides`;
   const eqModeSel = document.getElementById("wr-eq-export-mode");
@@ -8183,7 +8261,7 @@ async function _wrEnsureExportLibs() {
   ], () => Boolean(window.JSZip));
 }
 
-async function wrExportPptx() {
+async function wrExportPptx(opts = {}) {
   if (window.UserRbacEngine && typeof window.UserRbacEngine.canExportData === "function" && !window.UserRbacEngine.canExportData()) {
     const rLbl = window.UserRbacEngine.getActiveEffectivePermissions().role?.label || "Current Role";
     if (typeof showToast === "function") showToast(`🔒 PowerPoint (.pptx) export is restricted for your role (${rLbl}).`, "warn");
@@ -8198,17 +8276,12 @@ async function wrExportPptx() {
     const deck = WR_STUDIO.deck;
     const eqMode = deck.eqExportMode === "hd_png" ? "hd_png" : "omml";
 
-    const today = _wrTodayDotDate();
-    if (deck.autoDate) {
-      deck.reportDate = today;
-      deck.lastUpdated = today;
-    } else {
-      deck.lastUpdated = today;
-    }
     // Hydrate full 300-DPI lossless images from IndexedDB Vault before building PowerPoint!
     await wrHydrateDeckImagesFromIdb(deck, { reRender: false });
-    wrStudioRender();
-    wrSaveDeck(false);
+    // Only save & touch updatedAtMs if the user actually made unsaved edits in the editor!
+    if (!opts.fromLibrary && _wrHasDeckChanged(deck)) {
+      wrSaveDeck(false);
+    }
 
     // Registry for Native PowerPoint OMML equations & Editable OriginPro OLE2 objects
     const eqEntries = [];
