@@ -2133,17 +2133,47 @@ function _wrFormatKstTimestamp(ms) {
   }
 }
 
+function _wrKstDotDateFromMs(ms) {
+  const ts = Number(ms);
+  if (!Number.isFinite(ts) || ts <= 0) return _wrTodayDotDate();
+  try {
+    const d = new Date(ts);
+    const kst = new Date(d.getTime() + (d.getTimezoneOffset() + 540) * 60000);
+    const y = kst.getFullYear();
+    const m = String(kst.getMonth() + 1).padStart(2, "0");
+    const day = String(kst.getDate()).padStart(2, "0");
+    return `${y}.${m}.${day}`;
+  } catch (_) {
+    return _wrTodayDotDate();
+  }
+}
+
+function _wrDisplayLastUpdatedDot(deck) {
+  if (!deck) return _wrTodayDotDate();
+  const ts = Number(deck.updatedAtMs || deck._savedAtMs || deck.createdAtMs);
+  if (Number.isFinite(ts) && ts > 0) return _wrKstDotDateFromMs(ts);
+  return _wrNormalizeDateDot(deck.lastUpdated || deck.reportDate);
+}
+
+function _wrDisplayReportDateDot(deck) {
+  if (!deck) return _wrTodayDotDate();
+  // When autoDate is enabled, reportDate tracks the last ACTUAL modification date (never today's clock on read-only open!)
+  if (deck.autoDate) return _wrDisplayLastUpdatedDot(deck);
+  return _wrNormalizeDateDot(deck.reportDate || _wrDisplayLastUpdatedDot(deck));
+}
+
 function wrCreateDefaultDeck(overrides = {}) {
-  const today = _wrTodayDotDate();
-  const reportDate = overrides.reportDate ? _wrNormalizeDateDot(overrides.reportDate) : today;
-  const coverTitle = String(overrides.coverTitle || "Weekly report").trim() || "Weekly report";
   const now = Date.now();
+  const updatedAtMs = Number(overrides.updatedAtMs) || now;
+  const lastUpdated = _wrKstDotDateFromMs(updatedAtMs);
+  const reportDate = overrides.reportDate ? _wrNormalizeDateDot(overrides.reportDate) : lastUpdated;
+  const coverTitle = String(overrides.coverTitle || "Weekly report").trim() || "Weekly report";
   return {
     id: overrides.id || _wrUid("wr"),
     name: String(overrides.name || `${coverTitle} (${reportDate})`).trim(),
     pinned: Boolean(overrides.pinned),
     createdAtMs: Number(overrides.createdAtMs) || now,
-    updatedAtMs: Number(overrides.updatedAtMs) || now,
+    updatedAtMs,
     _savedAtMs: Number(overrides._savedAtMs || overrides.updatedAtMs) || now,
     template: "skku_does",
     eqExportMode: "omml", // "omml" (Native PowerPoint Editable) | "hd_png" (Universal Google Slides/Keynote)
@@ -2151,7 +2181,7 @@ function wrCreateDefaultDeck(overrides = {}) {
     coverTitle,
     autoDate: overrides.autoDate !== undefined ? Boolean(overrides.autoDate) : true,
     reportDate,
-    lastUpdated: today,
+    lastUpdated,
     coverTopics: Array.isArray(overrides.coverTopics) && overrides.coverTopics.length
       ? overrides.coverTopics
       : [_wrIsStrictAdmin() ? "Janus MoSi2N2P2 monolayer with self-defects." : "Research progress & key results this week."],
@@ -2183,11 +2213,13 @@ function _wrSanitizeDeck(raw, fallbackId = null) {
   if (!raw || typeof raw !== "object") return base;
   const coverTitle = String(raw.coverTitle || "Weekly report").trim() || "Weekly report";
   const autoDate = raw.autoDate !== false;
-  const today = _wrTodayDotDate();
-  const reportDate = autoDate ? today : _wrNormalizeDateDot(raw.reportDate);
-  const lastUpdated = autoDate ? today : _wrNormalizeDateDot(raw.lastUpdated || reportDate);
   const updatedAtMs = Number(raw.updatedAtMs || raw._savedAtMs || raw.createdAtMs) || Date.now();
   const createdAtMs = Number(raw.createdAtMs || updatedAtMs) || Date.now();
+  const lastUpdated = _wrKstDotDateFromMs(updatedAtMs);
+  // NEVER blindly stamp today's clock onto untouched reports!
+  // If autoDate is on, reportDate reflects the report's actual last-modified date (updatedAtMs).
+  // If autoDate is off (custom date), preserve raw.reportDate untouched.
+  const reportDate = autoDate ? lastUpdated : _wrNormalizeDateDot(raw.reportDate || lastUpdated);
   const d = {
     ...base,
     ...raw,
@@ -2683,16 +2715,14 @@ function wrSaveDeck(pushCloud = false, opts = {}) {
     const lastStr = d.updatedAtMs ? _wrFormatKstTimestamp(d.updatedAtMs) : "";
     return wrSaveLibrary(true, `✓ No changes — synced (Last updated ${lastStr})`);
   }
-  const today = _wrTodayDotDate();
-  if (d.autoDate) {
-    d.reportDate = today;
-    d.lastUpdated = today;
-  } else {
-    d.lastUpdated = today;
-  }
   const now = Date.now();
+  const editDot = _wrKstDotDateFromMs(now);
   d.updatedAtMs = now;
   d._savedAtMs = now;
+  d.lastUpdated = editDot;
+  if (d.autoDate) {
+    d.reportDate = editDot;
+  }
   if (!d.id) d.id = _wrUid("wr");
   if (!WR_STUDIO.activeReportId) WR_STUDIO.activeReportId = d.id;
   _wrMarkDeckClean(d);
@@ -2917,7 +2947,7 @@ function wrOpenReportMetaModal(mode = "create", repId = null) {
     if (starterWrap) starterWrap.style.display = "none";
     if (nameInp) nameInp.value = existing.name || "";
     if (presInp) presInp.value = existing.presenter || _wrDefaultPresenter();
-    if (dateInp) dateInp.value = _wrDotToIsoDate(existing.reportDate || todayDot);
+    if (dateInp) dateInp.value = _wrDotToIsoDate(_wrDisplayReportDateDot(existing));
     if (topicInp) topicInp.value = (existing.coverTopics && existing.coverTopics[0]) || "";
   } else {
     if (titleEl) titleEl.textContent = "➕ Create New Weekly Report";
@@ -2955,8 +2985,8 @@ function wrConfirmReportMetaModal() {
     const rep = WR_STUDIO.library.find(r => r.id === st.repId);
     if (rep) {
       const nextName = nameVal || `${rep.coverTitle || "Weekly report"} (${dateDot})`;
-      const dateChanged = dateDot !== (rep.reportDate || "");
-      const nextAuto = dateChanged ? (dateDot === todayDot) : Boolean(rep.autoDate);
+      const dateChanged = dateDot !== (_wrDisplayReportDateDot(rep) || "");
+      const nextAuto = dateChanged ? false : Boolean(rep.autoDate);
       const nextTopics = topicVal ? [topicVal, ...(rep.coverTopics || []).slice(1)] : (rep.coverTopics || []);
       const metaChanged =
         nextName !== (rep.name || "") ||
@@ -2964,13 +2994,15 @@ function wrConfirmReportMetaModal() {
         dateChanged ||
         JSON.stringify(nextTopics) !== JSON.stringify(rep.coverTopics || []);
       if (metaChanged) {
+        const now = Date.now();
         rep.name = nextName;
         rep.presenter = presVal;
         rep.reportDate = dateDot;
         rep.autoDate = nextAuto;
         rep.coverTopics = nextTopics;
-        rep.updatedAtMs = Date.now();
-        rep._savedAtMs = rep.updatedAtMs;
+        rep.updatedAtMs = now;
+        rep._savedAtMs = now;
+        rep.lastUpdated = _wrKstDotDateFromMs(now);
         if (WR_STUDIO.deck && WR_STUDIO.deck.id === rep.id) _wrMarkDeckClean(rep);
         wrSaveLibrary(false);
         if (typeof showToast === "function") showToast(`✏️ Updated "${rep.name}"!`, "success");
@@ -3022,6 +3054,8 @@ function wrDuplicateReportInLibrary(repId, openInEditor = false) {
   copy.createdAtMs = now;
   copy.updatedAtMs = now;
   copy._savedAtMs = now;
+  copy.lastUpdated = _wrKstDotDateFromMs(now);
+  if (copy.autoDate) copy.reportDate = copy.lastUpdated;
   WR_STUDIO.library.unshift(copy);
   if (openInEditor) {
     WR_STUDIO.activeReportId = copy.id;
@@ -3185,7 +3219,7 @@ function wrRenderLibraryHome() {
                 </div>
                 <div class="wr-lib-row-topic">${wrFormatScientificHtml(topic)}</div>
                 <div class="wr-lib-row-meta">
-                  <span>📅 ${_wrEsc(rep.reportDate)}</span>
+                  <span>📅 ${_wrEsc(_wrDisplayReportDateDot(rep))}</span>
                   <span>📑 ${st.slideCount} slides</span>
                   ${st.eqCount ? `<span>∑ ${st.eqCount} eq</span>` : ""}
                   ${st.oleCount ? `<span class="wr-lib-ole-chip">🔗 ${st.oleCount} Origin OLE</span>` : ""}
@@ -3221,7 +3255,7 @@ function wrRenderLibraryHome() {
             <div class="wr-lib-thumb-wrap">
               <div class="wr-lib-thumb-stage">${wrRenderCoverSlideHtml(rep, { thumb: true })}</div>
               <div class="wr-lib-thumb-badges">
-                <span class="wr-lib-badge-date">📅 ${_wrEsc(rep.reportDate)}</span>
+                <span class="wr-lib-badge-date">📅 ${_wrEsc(_wrDisplayReportDateDot(rep))}</span>
                 <span class="wr-lib-badge-slides">${st.slideCount} slides</span>
                 ${st.oleCount ? `<span class="wr-lib-badge-ole">🔗 OLE</span>` : ""}
               </div>
@@ -3387,7 +3421,7 @@ function wrRenderGroupOversightPanel() {
             <div style="font-size:11px; color:var(--text-muted);">${_wrEsc(b.norm)}</div>
           </td>
           <td><span class="badge badge-${_wrEsc(b.role.color || "slate")}" style="font-size:10.5px;">${_wrEsc(b.role.shortLabel || b.role.label)}</span></td>
-          <td style="white-space:nowrap; font-size:12px;">📅 ${_wrEsc(rep.reportDate)} · 📑 ${st.slideCount} slides</td>
+          <td style="white-space:nowrap; font-size:12px;">📅 ${_wrEsc(_wrDisplayReportDateDot(rep))} · 📑 ${st.slideCount} slides</td>
           <td style="white-space:nowrap; font-size:11.5px; color:var(--text-secondary);">${_wrFormatKstTimestamp(rep.updatedAtMs)}</td>
           <td style="white-space:nowrap;">
             <div style="display:flex; gap:5px; align-items:center;">
@@ -3750,8 +3784,8 @@ function _pctY(v) { return `${((v / WR_SLIDE_H) * 100).toFixed(4)}%`; }
 function wrRenderCoverSlideHtml(deck, opts = {}) {
   const items = wrGetCoverContentItems(deck);
   const isThumb = Boolean(opts.thumb);
-  const dateStr = deck.autoDate ? _wrTodayDotDate() : _wrNormalizeDateDot(deck.reportDate);
-  const updatedStr = deck.autoDate ? _wrTodayDotDate() : _wrNormalizeDateDot(deck.lastUpdated || dateStr);
+  const dateStr = _wrDisplayReportDateDot(deck);
+  const updatedStr = _wrDisplayLastUpdatedDot(deck);
   const boxHeightIn = Math.min(5.15, Math.max(2.55, 0.85 + items.length * 0.44));
 
   return `
@@ -4650,7 +4684,7 @@ function wrStudioRender() {
 
   const deck = WR_STUDIO.deck;
   const isVis = WR_STUDIO.editorMode !== "code";
-  const dispDate = deck.autoDate ? _wrTodayDotDate() : deck.reportDate;
+  const dispDate = _wrDisplayReportDateDot(deck);
 
   const nameInp = document.getElementById("wr-active-report-name");
   if (nameInp && document.activeElement !== nameInp && nameInp.value !== (deck.name || "")) {
@@ -4681,7 +4715,7 @@ function wrStudioRender() {
           <span class="wr-thumb-tag">Cover</span>
         </div>
         <div class="wr-thumb-stage">${wrRenderCoverSlideHtml(deck, { thumb: true })}</div>
-        <div class="wr-thumb-title">${_wrEsc(deck.coverTitle)} (${_wrEsc(deck.reportDate)})</div>
+        <div class="wr-thumb-title">${_wrEsc(deck.coverTitle)} (${_wrEsc(dispDate)})</div>
       </div>
     `);
     deck.slides.forEach((sl, sIdx) => {
@@ -4734,9 +4768,9 @@ function wrStudioRender() {
             <span style="font-weight:800; font-size:13.5px; color:var(--text-main);">📋 Slide 1 — Cover Information, Auto-Date &amp; Content Overview</span>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               ${_wrModeSwitchHtml()}
-              <label class="dash-cust-chk" style="margin:0;">
+              <label class="dash-cust-chk" style="margin:0;" title="Automatically update the cover Report Date whenever you save new edits (never changes when only viewing)">
                 <input type="checkbox" ${deck.autoDate ? "checked" : ""} onchange="wrUpdateCoverField('autoDate', this.checked)" />
-                <span style="font-size:12px;">Auto-Update Date Today (GMT+9)</span>
+                <span style="font-size:12px;">Auto-Sync Date on Edit (GMT+9)</span>
               </label>
             </div>
           </div>
@@ -4750,8 +4784,8 @@ function wrStudioRender() {
               <input type="text" value="${_wrEsc(deck.coverTitle)}" oninput="wrUpdateCoverField('coverTitle', this.value)" placeholder="Weekly report" />
             </div>
             <div class="form-group" style="margin-bottom:0;">
-              <label>Report Date ${deck.autoDate ? "(Auto-Synced)" : "(Custom)"}</label>
-              <input type="date" value="${_wrEsc(_wrDotToIsoDate(deck.reportDate))}" ${deck.autoDate ? "disabled" : ""}
+              <label>Report Date ${deck.autoDate ? "(Follows Last Edit)" : "(Custom)"}</label>
+              <input type="date" value="${_wrEsc(_wrDotToIsoDate(dispDate))}" ${deck.autoDate ? "disabled" : ""}
                 onchange="wrUpdateCoverField('reportDate', this.value)" />
             </div>
           </div>
@@ -6343,14 +6377,12 @@ function wrUpdateCoverField(field, val) {
   if (!WR_STUDIO.deck) return;
   if (field === "reportDate") {
     WR_STUDIO.deck.reportDate = _wrNormalizeDateDot(val);
-    WR_STUDIO.deck.lastUpdated = WR_STUDIO.deck.reportDate;
+    WR_STUDIO.deck.autoDate = false;
   } else {
     WR_STUDIO.deck[field] = val;
   }
   if (field === "autoDate" && val) {
-    const today = _wrTodayDotDate();
-    WR_STUDIO.deck.reportDate = today;
-    WR_STUDIO.deck.lastUpdated = today;
+    WR_STUDIO.deck.reportDate = _wrTodayDotDate();
   }
   if (field === "presenter" || field === "coverTitle") {
     const stageEl = document.getElementById("wr-stage-canvas");
@@ -6358,7 +6390,7 @@ function wrUpdateCoverField(field, val) {
     const firstThumb = document.querySelector("#wr-filmstrip-list .wr-thumb-card .wr-thumb-stage");
     if (firstThumb) firstThumb.innerHTML = wrRenderCoverSlideHtml(WR_STUDIO.deck, { thumb: true });
     const firstTitle = document.querySelector("#wr-filmstrip-list .wr-thumb-card .wr-thumb-title");
-    if (firstTitle) firstTitle.textContent = `${WR_STUDIO.deck.coverTitle} (${WR_STUDIO.deck.reportDate})`;
+    if (firstTitle) firstTitle.textContent = `${WR_STUDIO.deck.coverTitle} (${_wrDisplayReportDateDot(WR_STUDIO.deck)})`;
   } else {
     wrStudioRender();
   }
@@ -8311,10 +8343,12 @@ async function wrExportPptx(opts = {}) {
     }
 
     const pptx = new window.PptxGenJS();
+    const exportReportDate = _wrDisplayReportDateDot(deck);
+    const exportLastUpdated = _wrDisplayLastUpdatedDot(deck);
     pptx.layout = "LAYOUT_WIDE"; // Exact 13.3333" × 7.5000"
     pptx.author = deck.presenter;
     pptx.company = "SKKU Department of Energy Science (DOES)";
-    pptx.title = `${deck.coverTitle} (${deck.reportDate})`;
+    pptx.title = `${deck.coverTitle} (${exportReportDate})`;
 
     const rectShape = pptx.ShapeType?.rect || "rect";
     const roundRectShape = pptx.ShapeType?.roundRect || "roundRect";
@@ -8331,7 +8365,7 @@ async function wrExportPptx(opts = {}) {
       x: 0.16, y: 2.507, w: 4.405, h: 0.55,
       fontFace: "Arial", fontSize: 28, bold: true, color: "FFFF00", align: "center", valign: "middle"
     });
-    s1.addText(`${deck.coverTitle}\n(${deck.reportDate})`, {
+    s1.addText(`${deck.coverTitle}\n(${exportReportDate})`, {
       x: 0.16, y: 3.12, w: 4.405, h: 1.98,
       fontFace: "Arial", fontSize: 36, bold: true, color: "FFFFFF", align: "center", valign: "middle", lineSpacingMultiple: 1.08
     });
@@ -8370,7 +8404,7 @@ async function wrExportPptx(opts = {}) {
     s1.addShape(lineShape, { x: 8.75, y: 6.981, w: 4.18, h: 0, line: { color: "4EA72E", width: 1 } });
     s1.addText([
       { text: "Last updated", options: { fontFace: "Arial", fontSize: 10, italic: true, color: "000000" } },
-      { text: `: ${deck.lastUpdated}`, options: { fontFace: "Arial", fontSize: 10, italic: false, color: "000000" } }
+      { text: `: ${exportLastUpdated}`, options: { fontFace: "Arial", fontSize: 10, italic: false, color: "000000" } }
     ], { x: 10.45, y: 6.71, w: 2.48, h: 0.26, align: "right", valign: "bottom" });
     s1.addText("1", {
       x: 12.05, y: 7.01, w: 0.88, h: 0.34,
@@ -8666,7 +8700,7 @@ async function wrExportPptx(opts = {}) {
       slide.addImage({ data: WR_LOGOS.doesShort, x: 12.557, y: 7.069, w: 0.766, h: 0.412 });
     });
 
-    const safeDate = deck.reportDate.replace(/[^0-9]+/g, "_").replace(/^_|_$/g, "") || _wrTodayDotDate().replace(/\./g, "_");
+    const safeDate = exportReportDate.replace(/[^0-9]+/g, "_").replace(/^_|_$/g, "") || _wrTodayDotDate().replace(/\./g, "_");
     const slugBase = String(deck.name || deck.coverTitle || "Weekly_Report")
       .replace(/[^A-Za-z0-9]+/g, "_")
       .replace(/^_|_$/g, "")
