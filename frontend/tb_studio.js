@@ -55,7 +55,7 @@
 
     // Lattice 3D viewer state
     latView: { mode: "real", yaw: 0.54, pitch: 0.68, zoom: 1.0, panX: 0, panY: 0 },
-    inspectKFrac: [1 / 3, -1 / 3, 0],
+    inspectKFrac: [1 / 3, 1 / 3, 0],
 
     // 2D/3D Surface & DOS options
     surfMode: "2d",
@@ -210,7 +210,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=414");
+      _worker = new Worker("tb_worker.js?v=436");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -721,15 +721,32 @@
     }
   }
 
+  function getActiveHexConvention() {
+    if (!STATE.compiled || STATE.compiled.dim !== 2 || !STATE.compiled.A) return null;
+    const A = STATE.compiled.A;
+    const a1 = Math.hypot(A[0][0], A[0][1], A[0][2]);
+    const a2 = Math.hypot(A[1][0], A[1][1], A[1][2]);
+    if (Math.abs(a1 - a2) / Math.max(a1, a2, 1e-6) > 0.08) return null;
+    const cosG = (A[0][0] * A[1][0] + A[0][1] * A[1][1] + A[0][2] * A[1][2]) / ((a1 * a2) || 1);
+    if (Math.abs(cosG + 0.5) < 0.12) return 120;
+    if (Math.abs(cosG - 0.5) < 0.12) return 60;
+    return null;
+  }
+
   // ---- K-Path Text Parser (preserves -X, -K, K', and custom (k1,k2,k3) coords!) ----
   function parseKPathString(text) {
+    const hexAng = getActiveHexConvention();
+    const isHex60 = hexAng === 60;
+    const kVal = isHex60 ? [1 / 3, -1 / 3, 0] : [1 / 3, 1 / 3, 0];
+    const kpVal = isHex60 ? [-1 / 3, 1 / 3, 0] : [-1 / 3, -1 / 3, 0];
+    const hVal = isHex60 ? [1 / 3, -1 / 3, 0.5] : [1 / 3, 1 / 3, 0.5];
     const dict = {
       "G": [0, 0, 0], "Γ": [0, 0, 0], "GAMMA": [0, 0, 0],
       "X": [0.5, 0, 0], "-X": [-0.5, 0, 0], "X'": [-0.5, 0, 0],
       "Y": [0, 0.5, 0], "-Y": [0, -0.5, 0],
       "M": [0.5, 0, 0], "-M": [-0.5, 0, 0],
-      "K": [1 / 3, -1 / 3, 0], "K'": [-1 / 3, 1 / 3, 0], "-K": [-1 / 3, 1 / 3, 0], "K′": [-1 / 3, 1 / 3, 0],
-      "W": [0.5, 0.25, 0.75], "L": [0.5, 0.5, 0.5], "U": [0.625, 0.25, 0.625], "Z": [0, 0, 0.5], "A": [0, 0, 0.5], "H": [1 / 3, -1 / 3, 0.5]
+      "K": kVal, "K'": kpVal, "-K": kpVal, "K′": kpVal,
+      "W": [0.5, 0.25, 0.75], "L": [0.5, 0.5, 0.5], "U": [0.625, 0.25, 0.625], "Z": [0, 0, 0.5], "A": [0, 0, 0.5], "H": hVal
     };
     if (STATE.compiled && Math.abs(STATE.compiled.B[0][1]) < 1e-6 && Math.abs(STATE.compiled.B[1][0]) < 1e-6) {
       dict["M"] = [0.5, 0.5, 0];
@@ -811,6 +828,7 @@
     }
     return [
       { label: "K'–Γ–M–K–Γ", path: "K'-Γ-M-K-Γ" },
+      { label: "M–K–Γ–K'–M", path: "M-K-Γ-K'-M" },
       { label: "Γ–M–K–Γ", path: "Γ-M-K-Γ" },
       { label: "Γ–K–M–Γ", path: "Γ-K-M-Γ" },
       { label: "K'–Γ–K", path: "K'-Γ-K" }
@@ -2375,11 +2393,18 @@
       </tr>
     `).join("");
 
+    const hexAng = getActiveHexConvention();
+    const basisNoteHtml = hexAng === 120
+      ? `<span style="font-size:10.8px;font-weight:600;color:#92400e;background:#fffbeb;border:1px solid #f0c987;border-radius:6px;padding:1px 7px;">Hexagonal γ = 120° (CASTEP/VASP): K = (1/3, 1/3, 0) · K' = (−1/3, −1/3, 0) ≡ (2/3, −1/3, 0) · M = (1/2, 0, 0)</span>`
+      : (hexAng === 60
+        ? `<span style="font-size:10.8px;font-weight:600;color:#92400e;background:#fffbeb;border:1px solid #f0c987;border-radius:6px;padding:1px 7px;">Hexagonal γ = 60°: K = (1/3, −1/3, 0) · K' = (−1/3, 1/3, 0) · M = (1/2, 0, 0)</span>`
+        : `<span style="font-size:11px;color:#64748b;">Accepts decimals or exact fractions (e.g. <code>1/3</code>, <code>-1/3</code>, <code>3/8</code>)</span>`);
+
     box.innerHTML = `
       <div class="tb-kpath-editor-head">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           <strong style="font-size:12px;color:#0f172a;">✏️ Interactive k-Path Coordinates (Fractional b<sub>1</sub>, b<sub>2</sub>, b<sub>3</sub>)</strong>
-          <span style="font-size:11px;color:#64748b;">Accepts decimals or exact fractions (e.g. <code>1/3</code>, <code>-1/3</code>, <code>3/8</code>)</span>
+          ${basisNoteHtml}
         </div>
         <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
           <span style="font-size:11px;font-weight:700;color:#64748b;">Presets:</span>
@@ -3712,12 +3737,21 @@
       const tnnDef = M.TMD_TNN_PRESETS?.[matKey] || M.TMD_PRESETS?.[matKey] || {};
       STATE.params.material = matKey;
       STATE.params.a = Number(r.aLen.toFixed(4));
-      STATE.params.hexAngle = r.hexAngle || 60;
+      STATE.params.hexAngle = r.hexAngle || 120;
       STATE.params.useTnn = true;
       Object.assign(STATE.params, tnnDef);
       STATE.params.rashba = r.isJanus ? 0.025 : 0.0;
       STATE.params.magZ = r.hasMagnetic ? 0.05 : 0.0;
-      if (r.hexAngle === 120) {
+      if (r.hexAngle === 60) {
+        STATE.kPath = [
+          { label: "M",  k: [0.5, 0, 0] },
+          { label: "K",  k: [1 / 3, -1 / 3, 0] },
+          { label: "Γ",  k: [0, 0, 0] },
+          { label: "K'", k: [-1 / 3, 1 / 3, 0] },
+          { label: "M",  k: [0.5, 0, 0] }
+        ];
+        STATE.inspectKFrac = [1 / 3, -1 / 3, 0];
+      } else {
         STATE.kPath = [
           { label: "M",  k: [0.5, 0, 0] },
           { label: "K",  k: [1 / 3, 1 / 3, 0] },
@@ -3730,9 +3764,17 @@
     } else if (methodId === "effective_honeycomb") {
       selectModel("graphene_pz", null, { skipSolve: true });
       STATE.params.a = Number(r.aLen.toFixed(4));
-      STATE.params.hexAngle = r.hexAngle || 60;
+      STATE.params.hexAngle = r.hexAngle || 120;
       if (r.formulaFull === "BN") STATE.params.delta = 2.20;
-      if (r.hexAngle === 120) {
+      if (r.hexAngle === 60) {
+        STATE.kPath = [
+          { label: "Γ",  k: [0, 0, 0] },
+          { label: "M",  k: [0.5, 0, 0] },
+          { label: "K",  k: [1 / 3, -1 / 3, 0] },
+          { label: "Γ",  k: [0, 0, 0] }
+        ];
+        STATE.inspectKFrac = [1 / 3, -1 / 3, 0];
+      } else {
         STATE.kPath = [
           { label: "Γ",  k: [0, 0, 0] },
           { label: "M",  k: [0.5, 0, 0] },

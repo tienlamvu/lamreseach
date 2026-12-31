@@ -1894,7 +1894,10 @@
     }
 
     // 4. 1D Berry Curvature along high-symmetry kPath (for direct K vs K' inspection!)
-    const pathPts = kPath.length >= 2 ? kPath : [{ label: "K'", k: [-1 / 3, 1 / 3, 0] }, { label: "Γ", k: [0, 0, 0] }, { label: "K", k: [1 / 3, -1 / 3, 0] }];
+    const is120HexBerry = vDot(B[0], B[1]) > 0;
+    const pathPts = kPath.length >= 2 ? kPath : (is120HexBerry
+      ? [{ label: "K'", k: [-1 / 3, -1 / 3, 0] }, { label: "Γ", k: [0, 0, 0] }, { label: "K", k: [1 / 3, 1 / 3, 0] }]
+      : [{ label: "K'", k: [-1 / 3, 1 / 3, 0] }, { label: "Γ", k: [0, 0, 0] }, { label: "K", k: [1 / 3, -1 / 3, 0] }]);
     const nSeg = 32;
     const pathS = [], pathOmega = [], pathSpinOmega = [], pathTicks = [];
     let cumS = 0;

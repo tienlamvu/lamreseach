@@ -94,18 +94,29 @@
       { label: "Y", k: [0, 0.5, 0] },
       { label: "Γ", k: [0, 0, 0] }
     ],
+    // Standard crystallographic γ = 120° hexagonal basis (CASTEP, VASP, Materials Studio, SeekPath):
+    //   a1 = a(1, 0), a2 = a(-1/2, √3/2)  =>  b1 = (2π/a)(1, 1/√3), b2 = (2π/a)(0, 2/√3) [60°]
+    //   K = (1/3, 1/3, 0),  K' = (-1/3, -1/3, 0) ≡ (2/3, -1/3, 0),  M = (1/2, 0, 0)
     hex2d_valley: [
-      { label: "K'", k: [-1 / 3, 1 / 3, 0] },
+      { label: "K'", k: [-1 / 3, -1 / 3, 0] },
       { label: "Γ",  k: [0, 0, 0] },
       { label: "M",  k: [0.5, 0, 0] },
-      { label: "K",  k: [1 / 3, -1 / 3, 0] },
+      { label: "K",  k: [1 / 3, 1 / 3, 0] },
       { label: "Γ",  k: [0, 0, 0] }
     ],
     hex2d_std: [
       { label: "Γ", k: [0, 0, 0] },
       { label: "M", k: [0.5, 0, 0] },
-      { label: "K", k: [1 / 3, -1 / 3, 0] },
+      { label: "K", k: [1 / 3, 1 / 3, 0] },
       { label: "Γ", k: [0, 0, 0] }
+    ],
+    // Alternate γ = 60° hexagonal basis (used only if an imported DFT crystal uses γ = 60°)
+    hex2d_valley_60: [
+      { label: "K'", k: [-1 / 3, 1 / 3, 0] },
+      { label: "Γ",  k: [0, 0, 0] },
+      { label: "M",  k: [0.5, 0, 0] },
+      { label: "K",  k: [1 / 3, -1 / 3, 0] },
+      { label: "Γ",  k: [0, 0, 0] }
     ],
     fcc3d: [
       { label: "Γ", k: [0, 0, 0] },
@@ -303,10 +314,10 @@
         { key: "s0",    label: "Overlap integral s₀",    min: 0.0,  max: 0.25, step: 0.01, val: 0.0 }
       ],
       build(p, extra) {
-        const is120 = Number(p.hexAngle) === 120;
+        const is120 = Number(p.hexAngle) !== 60;
         const A = is120 ? makeHexLattice120(p.a, 16.0) : makeHexLattice(p.a, 16.0);
         const fracB = is120 ? [1 / 3, 2 / 3, 0] : [1 / 3, 1 / 3, 0];
-        const nnR = [[0, 0, 0], [-1, 0, 0], [0, -1, 0]];
+        const nnR = is120 ? [[0, 0, 0], [0, -1, 0], [-1, -1, 0]] : [[0, 0, 0], [-1, 0, 0], [0, -1, 0]];
         const nnnR = is120 ? [[1, 0, 0], [0, 1, 0], [1, 1, 0]] : [[1, 0, 0], [0, 1, 0], [1, -1, 0]];
         const hoppings = nnR.map(R => ({ a: 0, b: 1, R, re: p.t1, im: 0, sRe: p.s0, sIm: 0, addHermitian: true }));
         if (Math.abs(p.t2) > 1e-9) {
@@ -353,8 +364,8 @@
         { key: "Vpp_p", label: "V_ppπ (eV)",             min: -5,   max: -1,   step: 0.05, val: -3.033 }
       ],
       build(p, extra) {
-        const A = makeHexLattice(p.a, 16.0);
-        const nnR = [[0, 0, 0], [-1, 0, 0], [0, -1, 0]];
+        const A = makeHexLattice120(p.a, 16.0);
+        const nnR = [[0, 0, 0], [0, -1, 0], [-1, -1, 0]];
         const skP = { Vss_s: p.Vss_s, Vsp_s: p.Vsp_s, Vpp_s: p.Vpp_s, Vpp_p: p.Vpp_p };
         const orbs = [
           { orb: "s", onsite: p.eps_s },
@@ -367,7 +378,7 @@
           lattice: A,
           sites: [
             { species: "C", label: "A", sublattice: "A", frac: [0, 0, 0], orbitals: orbs },
-            { species: "C", label: "B", sublattice: "B", frac: [1 / 3, 1 / 3, 0], orbitals: orbs }
+            { species: "C", label: "B", sublattice: "B", frac: [1 / 3, 2 / 3, 0], orbitals: orbs }
           ],
           hoppings: nnR.map(R => ({ slaterKoster: true, siteA: 0, siteB: 1, R, skParams: skP, addHermitian: true })),
           rashbaBonds: nnR.map(R => ({ siteA: 0, siteB: 1, R, addHermitian: true })),
@@ -408,7 +419,7 @@
         const m = useTnn ? (TMD_TNN_PRESETS[matKey] || TMD_TNN_PRESETS.MoS2) : (TMD_PRESETS[matKey] || TMD_PRESETS.MoS2);
         const baseA = (TMD_PRESETS[matKey] || TMD_PRESETS.MoS2).a;
         const aLat = Number(p.a) > 1.5 ? Number(p.a) : baseA;
-        const is120 = Number(p.hexAngle) === 120;
+        const is120 = Number(p.hexAngle) !== 60;
         const sc = p.tScale != null ? Number(p.tScale) : 1.0;
 
         const pick = (key, defVal, scaleIt = true) => {
@@ -436,10 +447,11 @@
         const D3_2 = mat3Mul(D3, D3);
         const D3_2T = mat3T(D3_2);
 
-        // 3 C3-related lattice vectors for NN (+0,+120,+240 deg), NNN (+90,+210,+330 deg), and TNN (2*NN)
-        const NN_R  = is120 ? [[1, 1, 0], [-1, 0, 0], [0, -1, 0]]  : [[1, 0, 0], [-1, 1, 0], [0, -1, 0]];
-        const NNN_R = is120 ? [[-1, 1, 0], [-1, -2, 0], [2, 1, 0]] : [[-1, 2, 0], [-1, -1, 0], [2, -1, 0]];
-        const TNN_R = is120 ? [[2, 2, 0], [-2, 0, 0], [0, -2, 0]]  : [[2, 0, 0], [-2, 2, 0], [0, -2, 0]];
+        // Exact C3-related lattice vectors matching Liu et al. PRB 88, 085433 Cartesian axes:
+        // NN (+0, +120, +240 deg), NNN (+90, +210, +330 deg), TNN (2*NN)
+        const NN_R  = is120 ? [[1, 0, 0], [0, 1, 0], [-1, -1, 0]] : [[1, 0, 0], [-1, 1, 0], [0, -1, 0]];
+        const NNN_R = is120 ? [[1, 2, 0], [-2, -1, 0], [1, -1, 0]] : [[-1, 2, 0], [-1, -1, 0], [2, -1, 0]];
+        const TNN_R = is120 ? [[2, 0, 0], [0, 2, 0], [-2, -2, 0]] : [[2, 0, 0], [-2, 2, 0], [0, -2, 0]];
 
         const hoppings = [];
         const addMatPair = (R, M3) => {
@@ -536,31 +548,29 @@
       ],
       build(p, extra) {
         const a = 2.46, dz = 3.35, c = 20.0;
-        const A = makeHexLattice(a, c);
+        const A = makeHexLattice120(a, c);
         const z1 = -0.5 * dz / c, z2 = +0.5 * dz / c;
-        // Bottom layer: A1=(0,0,z1), B1=(1/3,1/3,z1)
-        // Top layer (AB): A2 directly over B1 -> (1/3,1/3,z2); B2 at (2/3,2/3,z2)
-        const nn1 = [[0, 0, 0], [-1, 0, 0], [0, -1, 0]];
-        const nn2 = [[0, 0, 0], [-1, 0, 0], [0, -1, 0]];
+        // Standard γ = 120° AB-stacked Bernal bilayer:
+        //   Bottom layer: A1=(0,0,z1), B1=(1/3,2/3,z1)
+        //   Top layer (AB): A2 directly over B1 -> (1/3,2/3,z2); B2 at (2/3,1/3,z2)
+        const nn1 = [[0, 0, 0], [0, -1, 0], [-1, -1, 0]];
+        const nn2 = [[0, 0, 0], [-1, 0, 0], [0, 1, 0]];
         const hoppings = [];
         // Intralayer bottom (A1=0 -> B1=1) and top (A2=2 -> B2=3)
         nn1.forEach(R => hoppings.push({ a: 0, b: 1, R, re: p.g0, im: 0, addHermitian: true }));
         nn2.forEach(R => hoppings.push({ a: 2, b: 3, R, re: p.g0, im: 0, addHermitian: true }));
         // Vertical dimer B1(1) -> A2(2) at R=(0,0,0)
         hoppings.push({ a: 1, b: 2, R: [0, 0, 0], re: p.g1, im: 0, addHermitian: true });
-        // Skew trigonal warping A1(0) -> B2(3) (3 vectors: (0,0), (-1,0), (0,-1) shifted by (-1,-1) -> check!)
-        // tau_B2 - tau_A1 = (2/3, 2/3) = (-1/3,-1/3) + (1,1), so R=(-1,-1), (0,-1), (-1,0) have in-plane length a/sqrt(3)!
+        // Skew trigonal warping A1(0) -> B2(3) (3 in-plane vectors of length a/sqrt(3) at +30, +150, -90 deg)
         if (Math.abs(p.g3) > 1e-6) {
-          [[-1, -1, 0], [0, -1, 0], [-1, 0, 0]].forEach(R => {
+          [[0, 0, 0], [-1, 0, 0], [-1, -1, 0]].forEach(R => {
             hoppings.push({ a: 0, b: 3, R, re: p.g3, im: 0, addHermitian: true });
           });
         }
         if (Math.abs(p.g4) > 1e-6) {
-          // A1(0) -> A2(2) and B1(1) -> B2(3)
-          nn1.forEach(R => {
-            hoppings.push({ a: 0, b: 2, R, re: p.g4, im: 0, addHermitian: true });
-            hoppings.push({ a: 1, b: 3, R, re: p.g4, im: 0, addHermitian: true });
-          });
+          // A1(0) -> A2(2) (same in-plane vectors as A1->B1) and B1(1) -> B2(3) (same as A2->B2)
+          nn1.forEach(R => hoppings.push({ a: 0, b: 2, R, re: p.g4, im: 0, addHermitian: true }));
+          nn2.forEach(R => hoppings.push({ a: 1, b: 3, R, re: p.g4, im: 0, addHermitian: true }));
         }
         const halfU = 0.5 * p.U;
         return {
@@ -568,9 +578,9 @@
           lattice: A,
           sites: [
             { species: "C", label: "A1", sublattice: "L1", frac: [0, 0, z1], orbitals: [{ orb: "pz", onsite: -halfU }] },
-            { species: "C", label: "B1", sublattice: "L1", frac: [1 / 3, 1 / 3, z1], orbitals: [{ orb: "pz", onsite: -halfU + 0.015 }] },
-            { species: "C", label: "A2", sublattice: "L2", frac: [1 / 3, 1 / 3, z2], orbitals: [{ orb: "pz", onsite: halfU + 0.015 }] },
-            { species: "C", label: "B2", sublattice: "L2", frac: [2 / 3, 2 / 3, z2], orbitals: [{ orb: "pz", onsite: halfU }] }
+            { species: "C", label: "B1", sublattice: "L1", frac: [1 / 3, 2 / 3, z1], orbitals: [{ orb: "pz", onsite: -halfU + 0.015 }] },
+            { species: "C", label: "A2", sublattice: "L2", frac: [1 / 3, 2 / 3, z2], orbitals: [{ orb: "pz", onsite: halfU + 0.015 }] },
+            { species: "C", label: "B2", sublattice: "L2", frac: [2 / 3, 1 / 3, z2], orbitals: [{ orb: "pz", onsite: halfU }] }
           ],
           hoppings,
           defaultFilling: 2,
@@ -660,10 +670,10 @@
         { key: "M",   label: "Staggered mass M (eV)",  min: -2.0, max: 2.0,  step: 0.05, val: 0.50 }
       ],
       build(p, extra) {
-        const A = makeHexLattice(2.46, 16.0);
-        const nnR = [[0, 0, 0], [-1, 0, 0], [0, -1, 0]];
-        // Oriented clockwise NNN vectors around A-site triangle: a1=(1,0), -a2=(0,-1), a2-a1=(-1,1)
-        const nnnCW = [[1, 0, 0], [0, -1, 0], [-1, 1, 0]];
+        const A = makeHexLattice120(2.46, 16.0);
+        const nnR = [[0, 0, 0], [0, -1, 0], [-1, -1, 0]];
+        // Oriented clockwise NNN vectors around A-site triangle in γ = 120°: a1=(1,0), a2=(0,1), -(a1+a2)=(-1,-1)
+        const nnnCW = [[1, 0, 0], [0, 1, 0], [-1, -1, 0]];
         const rad = (p.phi * Math.PI) / 180;
         const c = p.t2 * Math.cos(rad);
         const s = p.t2 * Math.sin(rad);
@@ -678,7 +688,7 @@
           lattice: A,
           sites: [
             { species: "C", label: "A", sublattice: "A", frac: [0, 0, 0], orbitals: [{ orb: "pz", onsite: p.M }] },
-            { species: "C", label: "B", sublattice: "B", frac: [1 / 3, 1 / 3, 0], orbitals: [{ orb: "pz", onsite: -p.M }] }
+            { species: "C", label: "B", sublattice: "B", frac: [1 / 3, 2 / 3, 0], orbitals: [{ orb: "pz", onsite: -p.M }] }
           ],
           hoppings,
           defaultFilling: 1,
@@ -706,9 +716,9 @@
         { key: "M",      label: "Sublattice mass M (eV)", min: 0.0, max: 1.5, step: 0.05, val: 0.10 }
       ],
       build(p, extra) {
-        const A = makeHexLattice(2.46, 16.0);
-        const nnR = [[0, 0, 0], [-1, 0, 0], [0, -1, 0]];
-        const nnnCW = [[1, 0, 0], [0, -1, 0], [-1, 1, 0]];
+        const A = makeHexLattice120(2.46, 16.0);
+        const nnR = [[0, 0, 0], [0, -1, 0], [-1, -1, 0]];
+        const nnnCW = [[1, 0, 0], [0, 1, 0], [-1, -1, 0]];
         const hoppings = nnR.map(R => ({ a: 0, b: 1, R, re: p.t1, im: 0, addHermitian: true }));
         // Spin-dependent Haldane NNN SOC: +i*lamSO for (A,up) & (B,dn), -i*lamSO for (A,dn) & (B,up)
         nnnCW.forEach(R => {
@@ -724,7 +734,7 @@
           lattice: A,
           sites: [
             { species: "Bi", label: "A", sublattice: "A", frac: [0, 0, 0], orbitals: [{ orb: "pz", onsite: p.M }] },
-            { species: "Bi", label: "B", sublattice: "B", frac: [1 / 3, 1 / 3, 0], orbitals: [{ orb: "pz", onsite: -p.M }] }
+            { species: "Bi", label: "B", sublattice: "B", frac: [1 / 3, 2 / 3, 0], orbitals: [{ orb: "pz", onsite: -p.M }] }
           ],
           hoppings,
           rashbaBonds: nnR.map(R => ({ siteA: 0, siteB: 1, R, addHermitian: true })),
@@ -789,30 +799,34 @@
             ...extra
           };
         }
-        // Kagome 3-site hexagonal lattice: A=(0,0), B=(0.5,0), C=(0,0.5)
-        const A = makeHexLattice(5.2, 16.0);
+        // Kagome 3-site hexagonal lattice in standard γ = 120° cell: A=(0,0), B=(0.5,0), C=(0.5,0.5)
+        const A = makeHexLattice120(5.2, 16.0);
         const hoppings = [
-          // Upward triangle inside unit cell
-          { a: 0, b: 1, R: [0, 0, 0],  re: p.t1, im: 0, addHermitian: true },
-          { a: 0, b: 2, R: [0, 0, 0],  re: p.t1, im: 0, addHermitian: true },
-          { a: 1, b: 2, R: [0, 0, 0],  re: p.t1, im: 0, addHermitian: true },
-          // Downward triangle bridging adjacent cells
-          { a: 0, b: 1, R: [-1, 0, 0], re: p.t1, im: 0, addHermitian: true },
-          { a: 0, b: 2, R: [0, -1, 0], re: p.t1, im: 0, addHermitian: true },
-          { a: 1, b: 2, R: [1, -1, 0], re: p.t1, im: 0, addHermitian: true }
+          // Upward equilateral triangle (side a/2) inside unit cell
+          { a: 0, b: 1, R: [0, 0, 0],   re: p.t1, im: 0, addHermitian: true },
+          { a: 0, b: 2, R: [0, 0, 0],   re: p.t1, im: 0, addHermitian: true },
+          { a: 1, b: 2, R: [0, 0, 0],   re: p.t1, im: 0, addHermitian: true },
+          // Downward equilateral triangle bridging adjacent cells
+          { a: 0, b: 1, R: [-1, 0, 0],  re: p.t1, im: 0, addHermitian: true },
+          { a: 0, b: 2, R: [-1, -1, 0], re: p.t1, im: 0, addHermitian: true },
+          { a: 1, b: 2, R: [0, -1, 0],  re: p.t1, im: 0, addHermitian: true }
         ];
         if (Math.abs(p.t2) > 1e-6) {
-          hoppings.push({ a: 0, b: 1, R: [0, -1, 0], re: p.t2, im: 0, addHermitian: true });
-          hoppings.push({ a: 0, b: 2, R: [-1, 0, 0], re: p.t2, im: 0, addHermitian: true });
-          hoppings.push({ a: 1, b: 2, R: [0, -1, 0], re: p.t2, im: 0, addHermitian: true });
+          // 6 NNN bonds of length (sqrt(3)/2)*a
+          hoppings.push({ a: 0, b: 1, R: [0, 1, 0],   re: p.t2, im: 0, addHermitian: true });
+          hoppings.push({ a: 0, b: 1, R: [-1, -1, 0], re: p.t2, im: 0, addHermitian: true });
+          hoppings.push({ a: 0, b: 2, R: [0, -1, 0],  re: p.t2, im: 0, addHermitian: true });
+          hoppings.push({ a: 0, b: 2, R: [-1, 0, 0],  re: p.t2, im: 0, addHermitian: true });
+          hoppings.push({ a: 1, b: 2, R: [1, 0, 0],   re: p.t2, im: 0, addHermitian: true });
+          hoppings.push({ a: 1, b: 2, R: [-1, -1, 0], re: p.t2, im: 0, addHermitian: true });
         }
         return {
           dim: 2,
           lattice: A,
           sites: [
-            { species: "Fe", label: "A", sublattice: "A", frac: [0, 0, 0],   orbitals: [{ orb: "s", onsite: p.epsA }] },
-            { species: "Fe", label: "B", sublattice: "B", frac: [0.5, 0, 0], orbitals: [{ orb: "s", onsite: 0 }] },
-            { species: "Fe", label: "C", sublattice: "C", frac: [0, 0.5, 0], orbitals: [{ orb: "s", onsite: 0 }] }
+            { species: "Fe", label: "A", sublattice: "A", frac: [0, 0, 0],     orbitals: [{ orb: "s", onsite: p.epsA }] },
+            { species: "Fe", label: "B", sublattice: "B", frac: [0.5, 0, 0],   orbitals: [{ orb: "s", onsite: 0 }] },
+            { species: "Fe", label: "C", sublattice: "C", frac: [0.5, 0.5, 0], orbitals: [{ orb: "s", onsite: 0 }] }
           ],
           hoppings,
           defaultFilling: 2,
@@ -1142,18 +1156,9 @@
       if (isHex) {
         // If 120-deg hex (cosGam ≈ -0.5), K sits at (1/3, 1/3, 0); if 60-deg hex (cosGam ≈ +0.5), K sits at (1/3, -1/3, 0)!
         if (cosGam < 0) {
-          return {
-            dim: 2,
-            kPath: [
-              { label: "K'", k: [-1 / 3, -1 / 3, 0] },
-              { label: "Γ",  k: [0, 0, 0] },
-              { label: "M",  k: [0.5, 0, 0] },
-              { label: "K",  k: [1 / 3, 1 / 3, 0] },
-              { label: "Γ",  k: [0, 0, 0] }
-            ]
-          };
+          return { dim: 2, kPath: KPATHS.hex2d_valley.map(p => ({ label: p.label, k: [...p.k] })) };
         }
-        return { dim: 2, kPath: KPATHS.hex2d_valley.map(p => ({ label: p.label, k: [...p.k] })) };
+        return { dim: 2, kPath: KPATHS.hex2d_valley_60.map(p => ({ label: p.label, k: [...p.k] })) };
       }
       return { dim: 2, kPath: KPATHS.rect2d.map(p => ({ label: p.label, k: [...p.k] })) };
     }
@@ -1361,15 +1366,15 @@
         ]
       };
     }
-    // Default: 2D Hexagonal MX2-like Janus/TMD starter
+    // Default: 2D Hexagonal MX2-like Janus/TMD starter (standard γ = 120° CASTEP/VASP cell)
     const a = 3.19;
     return {
       comment: "Custom 2D Janus MoSSe",
-      lattice: [[a, 0, 0], [0.5 * a, 0.5 * Math.sqrt(3) * a, 0], [0, 0, 18.0]],
+      lattice: makeHexLattice120(a, 18.0),
       atoms: [
-        { el: "Mo", frac: [1 / 3, 1 / 3, 0.500] },
-        { el: "S",  frac: [2 / 3, 2 / 3, 0.586] },
-        { el: "Se", frac: [2 / 3, 2 / 3, 0.408] }
+        { el: "Mo", frac: [1 / 3, 2 / 3, 0.500] },
+        { el: "S",  frac: [2 / 3, 1 / 3, 0.586] },
+        { el: "Se", frac: [2 / 3, 1 / 3, 0.408] }
       ]
     };
   }
@@ -1430,7 +1435,7 @@
     const A = opts.lattice || (dim === 3
       ? [[4.0, 0, 0], [0, 4.0, 0], [0, 0, 4.0]]
       : dim === 2
-        ? makeHexLattice(3.2, 18.0)
+        ? makeHexLattice120(3.2, 18.0)
         : [[3.5, 0, 0], [0, 12.0, 0], [0, 0, 12.0]]);
     const kPath = dim === 1 ? KPATHS.chain1d : dim === 2 ? KPATHS.hex2d_valley : KPATHS.fcc3d;
 
