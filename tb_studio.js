@@ -3606,11 +3606,11 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-berry-map'); TB_PLOTS.resetZoom('tb-canvas-hall');">↺ Reset Both Zooms</button>
         </div>
       </div>
-      ${buildAuxProgressBannerHtml("topo", STATE.topoBusy)}
       <div class="vaspan-plot-grid-2">
         ${mapCard}
         ${hallCard}
       </div>
+      ${buildAuxProgressBannerHtml("topo", STATE.topoBusy)}
     `;
 
     document.getElementById("tb-topo-prog-stop")?.addEventListener("click", () => cancelAuxJob("topology"));
@@ -3786,11 +3786,11 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-ribbon'); TB_PLOTS.resetZoom('tb-canvas-edge-prof');">↺ Reset Both Zooms</button>
         </div>
       </div>
-      ${buildAuxProgressBannerHtml("rib", STATE.ribbonBusy)}
       <div class="vaspan-plot-grid-2">
         ${ribCard}
         ${profCard}
       </div>
+      ${buildAuxProgressBannerHtml("rib", STATE.ribbonBusy)}
     `;
 
     document.getElementById("tb-rib-prog-stop")?.addEventListener("click", () => cancelAuxJob("ribbon"));
@@ -3888,7 +3888,7 @@
           <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Surface Method</div><div class="vaspan-metric-val" style="color:#0f766e;">Sancho–Rubio (∞)</div></div>
           <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Termination</div><div class="vaspan-metric-val">${sg.edgeType === "armchair" ? "Armchair" : "Zigzag"} (${sg.surfaceSide === "bot" ? "Bot" : "Top"})</div></div>
           <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Principal Layer</div><div class="vaspan-metric-val">${sg.Lpl} cell (${sg.Mpl}×${sg.Mpl})</div></div>
-          <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">ARPES Grid</div><div class="vaspan-metric-val">${sg.nk} k∥ × ${sg.nE} E</div></div>
+          <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">ARPES Grid</div><div class="vaspan-metric-val">${sg.nk} k<sub>∥</sub> × ${sg.nE} E</div></div>
           <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Broadening η</div><div class="vaspan-metric-val">${(sg.eta * 1000).toFixed(0)} meV</div></div>
           <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">EDC Slice k<sub>∥</sub>a</div><div class="vaspan-metric-val">${fmt(sg.pickKPar, 2)} rad</div></div>
         `;
@@ -3932,9 +3932,9 @@
     }
     const infoEl = document.getElementById("tb-rib-state-info");
     if (infoEl) {
-      infoEl.textContent = r.dim === 1
+      infoEl.innerHTML = r.dim === 1
         ? `State #${r.highlightIdx + 1}: E = ${fmt(hlE, 4)} eV · Edge weight = ${((hlW || 0) * 100).toFixed(1)}%`
-        : `Band ${r.highlight.band + 1} at k∥a = ${fmt(r.highlight.kPar, 2)} rad · E = ${fmt(hlE, 4)} eV · Edge = ${((hlW || 0) * 100).toFixed(1)}%`;
+        : `Band ${r.highlight.band + 1} at k<sub>∥</sub>a = ${fmt(r.highlight.kPar, 2)} rad · E = ${fmt(hlE, 4)} eV · Edge = ${((hlW || 0) * 100).toFixed(1)}%`;
     }
     if (document.getElementById("tb-canvas-ribbon")) {
       global.TB_PLOTS.renderRibbonPlot("tb-canvas-ribbon", r, { eFermi: STATE.dos?.eFermi ?? STATE.bands?.summary?.eFermi, onPickState: pickRibbonStateAt });
@@ -4012,11 +4012,11 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-optics'); TB_PLOTS.resetZoom('tb-canvas-cd-map');">↺ Reset Both Zooms</button>
         </div>
       </div>
-      ${buildAuxProgressBannerHtml("opt", STATE.opticsBusy)}
       <div class="vaspan-plot-grid-2">
         ${specCard}
         ${cdCard}
       </div>
+      ${buildAuxProgressBannerHtml("opt", STATE.opticsBusy)}
     `;
 
     document.getElementById("tb-opt-prog-stop")?.addEventListener("click", () => cancelAuxJob("optics"));
@@ -5082,6 +5082,11 @@
         </div>
       </div>
 
+      <div class="vaspan-plot-grid-2">
+        ${overlayCard}
+        ${convCard}
+      </div>
+
       <div id="tb-fit-progress-box" class="tb-fit-progress-box" style="display:${STATE.fitBusy ? "block" : "none"};">
         <div class="tb-fit-prog-top">
           <span class="tb-fit-prog-dot"></span>
@@ -5096,11 +5101,6 @@
           <span id="tb-fit-prog-evals" class="tb-fit-prog-evals tb-mono">0 evals</span>
           <span id="tb-fit-prog-rmse" class="tb-fit-prog-rmse tb-mono">Evaluating baseline...</span>
         </div>
-      </div>
-
-      <div class="vaspan-plot-grid-2">
-        ${overlayCard}
-        ${convCard}
       </div>
 
       <div class="tb-fit-param-wrap">

@@ -993,14 +993,19 @@
   margin-bottom: 10px;
 }
 
-/* Live DFT-to-TB Optimization Progress Banner & Stop Control */
+/* Live Computation Progress Banner (positioned BELOW plot grids so charts never shift!) */
 .tb-fit-progress-box {
-  margin: 0 12px 10px;
+  margin: 0 12px 12px;
   padding: 9px 12px;
   background: linear-gradient(135deg, #fffdf8 0%, #fff7eb 100%);
   border: 1px solid #f0cba0;
   border-radius: 9px;
   box-shadow: 0 2px 6px rgba(180, 83, 9, 0.06);
+}
+
+.tb-mono sub,
+.tb-mono sup {
+  font-family: "Segoe UI Symbol", "Cambria Math", "Inter", sans-serif;
 }
 
 .tb-fit-prog-top {
