@@ -72,15 +72,16 @@
     dosTargetNe: null,
     dosShowPdos: true,
 
-    // Phase 2A: Topology, Berry Curvature & Hall Transport
+    // Phase 2A: Topology, Berry Curvature, Wilson Loop Z2, Quantum Metric, BCD & Orbital Hall
     topo: null,
     topoBusy: false,
-    topoOpts: { nOcc: null, nk: 24, eta: 0.015, nMap: 34, rightMode: "hall", showSpinMap: false, asinhScale: true },
+    topoOpts: { nOcc: null, nk: 24, eta: 0.015, nMap: 34, rightMode: "hall", mapMode: "berry", showSpinMap: false, asinhScale: true },
 
-    // Phase 2B: Nanoribbons, Slabs & Edge States
+    // Phase 2B & 2C: Nanoribbons, Slabs, Edge States & Sancho-Rubio Semi-Infinite ARPES
     ribbon: null,
+    surfaceGreen: null,
     ribbonBusy: false,
-    ribbonOpts: { edgeType: "zigzag", width: 18, nk: 60, vTop: 0.0, vBot: 0.0 },
+    ribbonOpts: { mode: "finite", edgeType: "zigzag", surfaceSide: "top", arpesSlice: "edc", width: 18, nk: 60, vTop: 0.0, vBot: 0.0 },
 
     // Phase 3A: Optical Conductivity & Valley Circular Dichroism
     optics: null,
@@ -216,7 +217,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=442");
+      _worker = new Worker("tb_worker.js?v=443");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -248,12 +249,12 @@
       updateAuxProgressUI(msg.progress?.job || "");
       return;
     }
-    const isAux = msg.type === "solve_topology" || msg.type === "solve_ribbon" || msg.type === "solve_optics" || msg.type === "run_fit" || msg.type === "eval_fitted_snapshot" || msg.type === "validate_model";
+    const isAux = msg.type === "solve_topology" || msg.type === "solve_ribbon" || msg.type === "solve_surface_green" || msg.type === "solve_optics" || msg.type === "run_fit" || msg.type === "eval_fitted_snapshot" || msg.type === "validate_model";
     if (isAux) {
       if (msg.id !== _auxReqId) return;
       STATE.lastElapsedMs = msg.elapsedMs || 0;
       if (msg.type === "solve_topology") { STATE.topoBusy = false; STATE.auxProgress = null; updateAuxProgressUI("topology"); }
-      if (msg.type === "solve_ribbon") { STATE.ribbonBusy = false; STATE.auxProgress = null; updateAuxProgressUI("ribbon"); }
+      if (msg.type === "solve_ribbon" || msg.type === "solve_surface_green") { STATE.ribbonBusy = false; STATE.auxProgress = null; updateAuxProgressUI("ribbon"); }
       if (msg.type === "solve_optics") { STATE.opticsBusy = false; STATE.auxProgress = null; updateAuxProgressUI("optics"); }
       if (msg.type === "run_fit") { STATE.fitBusy = false; STATE.fitProgress = null; }
       if (msg.type === "validate_model") STATE.validationBusy = false;
@@ -270,6 +271,9 @@
         if (STATE.activeSubTab === "topology") drawTopologyCanvases();
       } else if (msg.type === "solve_ribbon") {
         STATE.ribbon = msg.result;
+        if (STATE.activeSubTab === "ribbon") drawRibbonCanvases();
+      } else if (msg.type === "solve_surface_green") {
+        STATE.surfaceGreen = msg.result;
         if (STATE.activeSubTab === "ribbon") drawRibbonCanvases();
       } else if (msg.type === "solve_optics") {
         STATE.optics = msg.result;
@@ -392,7 +396,10 @@
     STATE.dos = null;
     STATE.topo = null;
     STATE.topoOpts.nOcc = null;
+    STATE.topoOpts.mapMode = "berry";
+    STATE.topoOpts.showSpinMap = false;
     STATE.ribbon = null;
+    STATE.surfaceGreen = null;
     STATE.optics = null;
     STATE.fitRef = null;
     STATE.fitResult = null;
@@ -561,21 +568,27 @@
       STATE.topoBusy = false; STATE.opticsBusy = false; STATE.fitBusy = false; STATE.fitProgress = null;
     }
     const spec = buildActiveSpec();
+    const isArpes = (STATE.compiled?.dim || 2) >= 2 && STATE.ribbonOpts.mode === "arpes";
     const ribbonOpts = Object.assign({}, STATE.ribbonOpts, pickOverride || {});
     STATE.ribbonBusy = true;
-    STATE.auxProgress = { job: "ribbon", phaseLabel: "Diagonalizing open-boundary nanoribbon...", detail: "", pct: 3, elapsedMs: 0, etaMs: null };
+    STATE.auxProgress = {
+      job: "ribbon",
+      phaseLabel: isArpes ? "Computing Sancho–Rubio Surface Green's Function..." : "Diagonalizing open-boundary nanoribbon...",
+      detail: "", pct: 3, elapsedMs: 0, etaMs: null
+    };
     updateAuxProgressUI("ribbon");
     const stEl = document.getElementById("tb-rib-status");
-    if (stEl) stEl.textContent = "Diagonalizing ribbon...";
+    if (stEl) stEl.textContent = isArpes ? "Sancho–Rubio ARPES..." : "Diagonalizing ribbon...";
     const id = ++_auxReqId;
     const w = ensureWorker();
     if (w) {
-      w.postMessage({ id, type: "solve_ribbon", spec, ribbonOpts });
+      w.postMessage({ id, type: isArpes ? "solve_surface_green" : "solve_ribbon", spec, ribbonOpts });
     } else {
       setTimeout(() => {
         try {
           const t0 = performance.now();
-          STATE.ribbon = global.TB_PHYSICS.computeRibbon(spec, ribbonOpts);
+          if (isArpes) STATE.surfaceGreen = global.TB_PHYSICS.computeSurfaceGreen(spec, ribbonOpts);
+          else STATE.ribbon = global.TB_PHYSICS.computeRibbon(spec, ribbonOpts);
           STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
           STATE.ribbonBusy = false; STATE.auxProgress = null; updateAuxProgressUI("ribbon");
           if (STATE.activeSubTab === "ribbon") drawRibbonCanvases();
@@ -1005,6 +1018,12 @@
   function scheduleSolve(opts = {}) {
     const run = () => {
       const spec = buildActiveSpec();
+      if (!opts.keepAux) {
+        STATE.topo = null;
+        STATE.ribbon = null;
+        STATE.surfaceGreen = null;
+        STATE.optics = null;
+      }
       try {
         STATE.compiled = global.TB_PHYSICS.compileModel(spec);
       } catch (e) {
@@ -1049,6 +1068,9 @@
           STATE.lastError = err.message || String(err);
         }
         updateTelemetryAndViews();
+        if (STATE.activeSubTab === "topology") solveTopology();
+        else if (STATE.activeSubTab === "ribbon") solveRibbon();
+        else if (STATE.activeSubTab === "optics") solveOptics();
       }
     };
 
@@ -3126,6 +3148,7 @@
             <option value="standard" ${STATE.bandColorMode === "standard" ? "selected" : ""}>Standard Bands</option>
             <option value="orbital" ${STATE.bandColorMode === "orbital" ? "selected" : ""}>Orbital Fat-Bands</option>
             <option value="sublattice" ${STATE.bandColorMode === "sublattice" ? "selected" : ""}>Layer / Sublattice</option>
+            <option value="orbLz" ${STATE.bandColorMode === "orbLz" ? "selected" : ""}>Orbital ⟨Lz⟩ (Orbitronics)</option>
             <option value="spinZ" ${STATE.bandColorMode === "spinZ" ? "selected" : ""}>Spin ⟨Sz⟩</option>
             <option value="spinX" ${STATE.bandColorMode === "spinX" ? "selected" : ""}>Spin ⟨Sx⟩</option>
             <option value="spinY" ${STATE.bandColorMode === "spinY" ? "selected" : ""}>Spin ⟨Sy⟩</option>
@@ -3177,7 +3200,7 @@
     });
     document.getElementById("tb-chk-splitdos")?.addEventListener("change", (e) => {
       STATE.splitDos = e.target.checked;
-      if (STATE.splitDos && !STATE.dos) scheduleSolve({ immediate: true, includeAll: true });
+      if (STATE.splitDos && !STATE.dos) scheduleSolve({ immediate: true, includeAll: true, keepAux: true });
       else drawBandCanvas();
     });
 
@@ -3236,7 +3259,10 @@
     const mEff = Math.abs(d2E) > 1e-4 ? global.TB_PHYSICS.HBAR_EV_A_OVER_M0 / d2E : null;
     STATE.pickedPoint = {
       band: bestBand, ik, s: b.kDist[ik], E: e1, dE, d2E, mEff,
-      vgMs: b.velMag[bestBand][ik], sz: b.spinful ? b.spinZ[bestBand][ik] : null, kf: b.ksFrac[ik]
+      vgMs: b.velMag[bestBand][ik],
+      sz: b.spinful ? b.spinZ[bestBand][ik] : null,
+      lz: (b.hasLz && b.orbLz) ? b.orbLz[bestBand][ik] : null,
+      kf: b.ksFrac[ik]
     };
     drawBandCanvas();
   }
@@ -3285,7 +3311,7 @@
         const p = STATE.pickedPoint;
         rd.innerHTML = `
           <span><strong>Picked Band ${p.band + 1}</strong> at k<sub>frac</sub>=(${p.kf.map(v => v.toFixed(2)).join(", ")})</span>
-          <span class="tb-mono">E = ${fmt(p.E, 4)} eV · m<sup>*</sup>/m<sub>0</sub> = <strong>${p.mEff != null ? fmt(p.mEff, 3) : "linear"}</strong> · |v<sub>g</sub>| = ${(p.vgMs / 1e5).toFixed(2)}×10<sup>5</sup> m/s${p.sz != null ? ` · ⟨S<sub>z</sub>⟩ = ${fmt(p.sz, 3)}` : ""}</span>
+          <span class="tb-mono">E = ${fmt(p.E, 4)} eV · m<sup>*</sup>/m<sub>0</sub> = <strong>${p.mEff != null ? fmt(p.mEff, 3) : "linear"}</strong> · |v<sub>g</sub>| = ${(p.vgMs / 1e5).toFixed(2)}×10<sup>5</sup> m/s${p.sz != null ? ` · ⟨S<sub>z</sub>⟩ = ${fmt(p.sz, 3)}` : ""}${p.lz != null ? ` · ⟨L<sub>z</sub>⟩ = ${fmt(p.lz, 3)}ħ` : ""}</span>
         `;
       } else {
         rd.innerHTML = `
@@ -3298,7 +3324,7 @@
 
   // ---- TAB 3: 2D/3D BZ Dispersion, Fermi Surface & DOS/PDOS ----
   function renderSurfDosTab(stage) {
-    const nBands = STATE.bands?.nBands || 2;
+    const nBands = STATE.compiled?.N || STATE.bands?.nBands || 2;
     const bandOpts = Array.from({ length: nBands }, (_, i) => `<option value="${i}" ${STATE.surfBandIdx === i ? "selected" : ""}>Band ${i + 1}</option>`).join("");
     const maxNe = STATE.dos?.maxElectrons || (STATE.compiled ? (STATE.compiled.spinful ? STATE.compiled.N : 2 * STATE.compiled.N) : 2);
     const curNe = STATE.dosTargetNe != null ? STATE.dosTargetNe : (STATE.dos?.targetNe ?? maxNe / 2);
@@ -3367,20 +3393,24 @@
 
     document.getElementById("tb-surf-ngrid")?.addEventListener("change", (e) => {
       STATE.surfNGrid = parseInt(e.target.value, 10) || 42;
-      scheduleSolve({ immediate: true, includeAll: true });
+      scheduleSolve({ immediate: true, includeAll: true, keepAux: true });
     });
     document.getElementById("tb-dos-kmesh")?.addEventListener("change", (e) => {
       STATE.dosMesh = parseInt(e.target.value, 10) || 34;
-      scheduleSolve({ immediate: true, includeAll: true });
+      scheduleSolve({ immediate: true, includeAll: true, keepAux: true });
     });
 
     document.getElementById("tb-surf-2d")?.addEventListener("click", () => { STATE.surfMode = "2d"; renderSurfDosTab(stage); });
     document.getElementById("tb-surf-3d")?.addEventListener("click", () => { STATE.surfMode = "3d"; renderSurfDosTab(stage); });
     document.getElementById("tb-surf-band")?.addEventListener("change", (e) => {
       STATE.surfBandIdx = parseInt(e.target.value, 10) || 0;
-      scheduleSolve({ immediate: true, includeAll: true });
+      scheduleSolve({ immediate: true, includeAll: true, keepAux: true });
     });
-    document.getElementById("tb-surf-spin")?.addEventListener("change", (e) => { STATE.surfShowSpin = e.target.checked; drawSurfCanvas(); });
+    document.getElementById("tb-surf-spin")?.addEventListener("change", (e) => {
+      STATE.surfShowSpin = e.target.checked;
+      if (STATE.surfShowSpin && STATE.compiled?.spinful) scheduleSolve({ immediate: true, includeAll: true, keepAux: true });
+      else drawSurfCanvas();
+    });
     document.getElementById("tb-surf-erng")?.addEventListener("input", (e) => {
       STATE.surfContourE = parseFloat(e.target.value);
       document.getElementById("tb-surf-eval").textContent = STATE.surfContourE.toFixed(2);
@@ -3388,12 +3418,12 @@
     });
     document.getElementById("tb-dos-broaden")?.addEventListener("change", (e) => {
       STATE.dosBroaden = e.target.value;
-      scheduleSolve({ immediate: true, includeAll: true });
+      scheduleSolve({ immediate: true, includeAll: true, keepAux: true });
     });
     document.getElementById("tb-dos-sig-rng")?.addEventListener("input", (e) => {
       STATE.dosSigma = parseFloat(e.target.value);
       document.getElementById("tb-dos-sig-val").textContent = STATE.dosSigma.toFixed(3);
-      scheduleSolve({ includeAll: true });
+      scheduleSolve({ includeAll: true, keepAux: true });
     });
     document.getElementById("tb-dos-ne-rng")?.addEventListener("input", (e) => {
       STATE.dosTargetNe = parseFloat(e.target.value);
@@ -3409,7 +3439,7 @@
   function drawSurfCanvas() {
     if (!STATE.surface || !document.getElementById("tb-canvas-surf")) return;
     const bandSel = document.getElementById("tb-surf-band");
-    const nBands = STATE.bands?.nBands || Math.max(1, STATE.surface.bandIdx + 1);
+    const nBands = STATE.compiled?.N || STATE.bands?.nBands || Math.max(1, STATE.surface.bandIdx + 1);
     if (bandSel) {
       if (bandSel.options.length !== nBands) {
         bandSel.innerHTML = Array.from({ length: nBands }, (_, i) => `<option value="${i}">Band ${i + 1}</option>`).join("");
@@ -3484,36 +3514,69 @@
   }
 
   // ==========================================================================
-  // TAB 4: Topology, Berry Curvature, Chern Number, AHC & Spin/Valley Hall
+  // TAB 4: Topology, Berry Curvature, Wilson Loop Z2, Quantum Metric, BCD & Orbitronics
   // ==========================================================================
   function renderTopologyTab(stage) {
     const N = STATE.compiled?.N || 2;
     const curOcc = STATE.topoOpts.nOcc != null ? Math.min(N - 1, Math.max(1, STATE.topoOpts.nOcc)) : Math.max(1, Math.min(N - 1, STATE.compiled?.defaultFilling || 1));
     STATE.topoOpts.nOcc = curOcc;
     const occOpts = Array.from({ length: Math.max(1, N - 1) }, (_, i) => `<option value="${i + 1}" ${curOcc === i + 1 ? "selected" : ""}>${i + 1} / ${N} bands</option>`).join("");
+    const hasSpin = Boolean(STATE.compiled?.spinful);
+    const hasLz = Boolean(STATE.compiled?.hasLz);
+    if (STATE.topoOpts.mapMode === "spin" && !hasSpin) STATE.topoOpts.mapMode = "berry";
+    if (STATE.topoOpts.mapMode === "orbital" && !hasLz) STATE.topoOpts.mapMode = "berry";
+    const mm = STATE.topoOpts.mapMode || "berry";
+    const rm = STATE.topoOpts.rightMode || "hall";
+
+    const mapTitle = mm === "spin" ? "(a) 2D Spin Berry Ω^{s}(k)"
+      : mm === "orbital" ? "(a) 2D Orbital Berry Ω^{L}(k)"
+      : mm === "metric" ? "(a) 2D Quantum Metric Tr g(k)"
+      : "(a) 2D Berry Curvature Ω(k)";
+    const mapFooter = mm === "metric"
+      ? `<span>Quantum Metric Tr g(k) ≥ |Ω(k)| · Marzari–Vanderbilt invariant Wannier spread Ω<sub>I</sub> • Drag Box-Zoom • Right-click Copy</span>`
+      : mm === "orbital"
+        ? `<span>Orbital Berry Ω<sup>L</sup>(k) drives giant intrinsic Orbital Hall Effect σ<sup>OH</sup><sub>xy</sub> even without SOC • Drag Box-Zoom</span>`
+        : `<span>Red = +Ω(k) · Blue = −Ω(k) · Dashed = 1st BZ • Drag Box-Zoom • Right-click Copy HD / TSV</span>`;
 
     const mapCard = buildPlotCard(
       "tb-canvas-berry-map",
-      `(a) 2D ${STATE.topoOpts.showSpinMap ? "Spin Berry Ω^{s}(k)" : "Berry Curvature Ω(k)"}`,
+      mapTitle,
       "tb-canvas tb-canvas-sq",
-      `<div class="tb-card-slider-row">
-        <label class="castep-chk-lbl" style="font-size:11px;"><input type="checkbox" id="tb-topo-asinh" ${STATE.topoOpts.asinhScale ? "checked" : ""} /> Asinh Contrast</label>
-        <label class="castep-chk-lbl" style="font-size:11px;display:${STATE.compiled?.spinful ? "inline-flex" : "none"};"><input type="checkbox" id="tb-topo-spinmap" ${STATE.topoOpts.showSpinMap ? "checked" : ""} /> Spin Berry Ω<sup>s</sup></label>
-        <span id="tb-topo-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:600;"></span>
+      `<div class="tb-card-slider-row" style="gap:4px;">
+        <button type="button" class="vaspan-subtab-btn ${mm === "berry" ? "active" : ""}" id="tb-topo-mm-berry" style="padding:2px 6px;font-size:10.8px;" title="Charge Berry Curvature Ω(k)">Ω(k)</button>
+        ${hasSpin ? `<button type="button" class="vaspan-subtab-btn ${mm === "spin" ? "active" : ""}" id="tb-topo-mm-spin" style="padding:2px 6px;font-size:10.8px;" title="Spin Berry Curvature Ω^s(k)">Ω<sup>s</sup></button>` : ""}
+        ${hasLz ? `<button type="button" class="vaspan-subtab-btn ${mm === "orbital" ? "active" : ""}" id="tb-topo-mm-orb" style="padding:2px 6px;font-size:10.8px;" title="Orbital Berry Curvature Ω^L(k) (Orbitronics)">Ω<sup>L</sup></button>` : ""}
+        <button type="button" class="vaspan-subtab-btn ${mm === "metric" ? "active" : ""}" id="tb-topo-mm-metric" style="padding:2px 6px;font-size:10.8px;" title="Fubini–Study Quantum Metric Tr g(k)">Tr g</button>
+        <label class="castep-chk-lbl" style="font-size:10.8px;margin-left:4px;"><input type="checkbox" id="tb-topo-asinh" ${STATE.topoOpts.asinhScale ? "checked" : ""} /> Asinh</label>
+        <span id="tb-topo-status" style="margin-left:auto;font-size:10.8px;color:#0f766e;font-weight:600;"></span>
       </div>`,
-      `<div class="tb-readout-strip"><span>Red = +Ω(k) · Blue = −Ω(k) · Dashed = 1st BZ • Drag Box-Zoom • Right-click Copy HD / TSV</span></div>`
+      `<div class="tb-readout-strip">${mapFooter}</div>`
     );
+
+    const rightTitle = rm === "wilson" ? "(b) Wilson Loop WCC & Z_{2}"
+      : rm === "bcd" ? "(b) Berry Curvature Dipole D(E_{F})"
+      : rm === "path" ? "(b) 1D Berry Ω(k) Path"
+      : "(b) Charge / Spin / Orbital Hall";
+    const rightFooter = rm === "wilson"
+      ? `<span>Non-Abelian Wilson Loop WCC (Soluyanov–Vanderbilt Z<sub>2</sub> invariant, valid even with Rashba S<sub>z</sub>-breaking!)</span>`
+      : rm === "bcd"
+        ? `<span>Berry Curvature Dipole D<sub>αz</sub>(E<sub>F</sub>) = ∫ f(E) ∂<sub>α</sub>Ω d²k/(2π)² — Nonlinear Hall Effect under strain / broken C<sub>3</sub></span>`
+        : rm === "path"
+          ? `<span>Kubo analytical velocity + orbital current Ω(k), Ω<sup>s</sup>(k), Ω<sup>L</sup>(k) along active k-path</span>`
+          : `<span>Intrinsic Charge Hall σ<sub>xy</sub> (e²/h), Spin Hall σ<sub>xy</sub><sup>s</sup> (e/4π) &amp; Orbital Hall σ<sub>xy</sub><sup>OH</sup> (e/2π)</span>`;
 
     const hallCard = buildPlotCard(
       "tb-canvas-hall",
-      STATE.topoOpts.rightMode === "hall" ? "(b) Hall σ_{xy}(E_{F})" : "(b) 1D Berry Ω(k) Path",
+      rightTitle,
       "tb-canvas tb-canvas-sq",
-      `<div class="tb-card-slider-row">
-        <button type="button" class="vaspan-subtab-btn ${STATE.topoOpts.rightMode === "hall" ? "active" : ""}" id="tb-topo-mode-hall" style="padding:3px 8px;font-size:11px;">Hall σ<sub>xy</sub>(E<sub>F</sub>)</button>
-        <button type="button" class="vaspan-subtab-btn ${STATE.topoOpts.rightMode === "path" ? "active" : ""}" id="tb-topo-mode-path" style="padding:3px 8px;font-size:11px;">1D Ω(k) Path</button>
-        <span id="tb-topo-chern-bands" class="tb-mono" style="margin-left:auto;font-size:10.8px;color:#475569;"></span>
+      `<div class="tb-card-slider-row" style="gap:4px;">
+        <button type="button" class="vaspan-subtab-btn ${rm === "hall" ? "active" : ""}" id="tb-topo-mode-hall" style="padding:2px 6px;font-size:10.8px;">Hall / OHE</button>
+        <button type="button" class="vaspan-subtab-btn ${rm === "wilson" ? "active" : ""}" id="tb-topo-mode-wilson" style="padding:2px 6px;font-size:10.8px;">Wilson Z<sub>2</sub></button>
+        <button type="button" class="vaspan-subtab-btn ${rm === "bcd" ? "active" : ""}" id="tb-topo-mode-bcd" style="padding:2px 6px;font-size:10.8px;">BCD</button>
+        <button type="button" class="vaspan-subtab-btn ${rm === "path" ? "active" : ""}" id="tb-topo-mode-path" style="padding:2px 6px;font-size:10.8px;">1D Path</button>
+        <span id="tb-topo-chern-bands" class="tb-mono" style="margin-left:auto;font-size:10.5px;color:#475569;"></span>
       </div>`,
-      `<div class="tb-readout-strip" id="tb-topo-readout"><span>Kubo analytical velocity + Fukui–Hatsugai–Suzuki plaquette Chern invariant</span></div>`
+      `<div class="tb-readout-strip" id="tb-topo-readout">${rightFooter}</div>`
     );
 
     stage.innerHTML = `
@@ -3534,7 +3597,7 @@
           </label>
           <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
             η (eV):
-            <input type="number" id="tb-topo-eta" class="castep-input-sm tb-mono" min="0.002" max="0.1" step="0.005" value="${STATE.topoOpts.eta}" style="width:58px;" />
+            <input type="number" id="tb-topo-eta" class="castep-input-sm tb-mono" min="0.002" max="0.1" step="0.005" value="${STATE.topoOpts.eta}" style="width:68px;" />
           </label>
           <button type="button" class="btn btn-primary btn-sm" id="tb-topo-recompute">↻ Compute</button>
         </div>
@@ -3556,9 +3619,18 @@
     document.getElementById("tb-topo-eta")?.addEventListener("change", e => { STATE.topoOpts.eta = Math.max(0.002, parseFloat(e.target.value) || 0.015); solveTopology(); });
     document.getElementById("tb-topo-recompute")?.addEventListener("click", () => solveTopology());
     document.getElementById("tb-topo-asinh")?.addEventListener("change", e => { STATE.topoOpts.asinhScale = e.target.checked; drawTopologyCanvases(); });
-    document.getElementById("tb-topo-spinmap")?.addEventListener("change", e => { STATE.topoOpts.showSpinMap = e.target.checked; renderTopologyTab(stage); drawTopologyCanvases(); });
-    document.getElementById("tb-topo-mode-hall")?.addEventListener("click", () => { STATE.topoOpts.rightMode = "hall"; renderTopologyTab(stage); drawTopologyCanvases(); });
-    document.getElementById("tb-topo-mode-path")?.addEventListener("click", () => { STATE.topoOpts.rightMode = "path"; renderTopologyTab(stage); drawTopologyCanvases(); });
+
+    const setMapMode = (m) => { STATE.topoOpts.mapMode = m; STATE.topoOpts.showSpinMap = (m === "spin"); renderTopologyTab(stage); };
+    document.getElementById("tb-topo-mm-berry")?.addEventListener("click", () => setMapMode("berry"));
+    document.getElementById("tb-topo-mm-spin")?.addEventListener("click", () => setMapMode("spin"));
+    document.getElementById("tb-topo-mm-orb")?.addEventListener("click", () => setMapMode("orbital"));
+    document.getElementById("tb-topo-mm-metric")?.addEventListener("click", () => setMapMode("metric"));
+
+    const setRightMode = (m) => { STATE.topoOpts.rightMode = m; renderTopologyTab(stage); };
+    document.getElementById("tb-topo-mode-hall")?.addEventListener("click", () => setRightMode("hall"));
+    document.getElementById("tb-topo-mode-wilson")?.addEventListener("click", () => setRightMode("wilson"));
+    document.getElementById("tb-topo-mode-bcd")?.addEventListener("click", () => setRightMode("bcd"));
+    document.getElementById("tb-topo-mode-path")?.addEventListener("click", () => setRightMode("path"));
 
     if (!STATE.topo) solveTopology();
     else drawTopologyCanvases();
@@ -3567,34 +3639,43 @@
   function drawTopologyCanvases() {
     const t = STATE.topo;
     const stEl = document.getElementById("tb-topo-status");
-    if (stEl) stEl.textContent = STATE.topoBusy ? "Computing..." : (t ? `Done (${t.nk}×${t.nk} FHS)` : "");
+    if (stEl) stEl.textContent = STATE.topoBusy ? "Computing..." : (t ? `${t.nk}×${t.nk} FHS` : "");
     if (!t) return;
     const strip = document.getElementById("tb-topo-metric-strip");
     if (strip) {
       const cInt = Math.round(t.chernTotal);
       const isGapped = t.isGappedOcc !== false;
-      const isTopo = isGapped && Math.abs(t.chernTotal) > 0.5;
-      const chernDisp = !isGapped
-        ? `Metallic (gapless)`
-        : `${t.chernTotal >= 0 ? "+" : ""}${t.chernTotal.toFixed(3)} ${isTopo ? `(C=${cInt})` : "(Trivial)"}`;
+      const isChern = isGapped && Math.abs(t.chernTotal) > 0.5;
+      const isZ2 = isGapped && t.z2 === 1;
+      let invDisp = "Metallic (gapless)";
+      let invCol = "#b45309";
+      if (isGapped) {
+        if (isChern) { invDisp = `C = ${cInt >= 0 ? "+" : ""}${cInt} (Chern)`; invCol = "#0f766e"; }
+        else if (isZ2) { invDisp = `Z₂ = 1 (QSH)`; invCol = "#7c3aed"; }
+        else if (t.z2 === 0) { invDisp = `C = 0 · Z₂ = 0`; invCol = "#334155"; }
+        else { invDisp = `C = ${t.chernTotal.toFixed(2)} (Trivial)`; invCol = "#334155"; }
+      }
+      const ohDisp = t.hasLz && t.ohcPeak != null
+        ? `${t.ohcPeak.toFixed(2)} e/2π`
+        : (t.spinful ? "Spin Hall Only" : "s / p_z Basis");
       strip.innerHTML = `
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Chern Number C (FHS)</div><div class="vaspan-metric-val" style="color:${isTopo ? "#0f766e" : (!isGapped ? "#b45309" : "#334155")};">${chernDisp}</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Kubo Integral C<sub>Kubo</sub></div><div class="vaspan-metric-val">${t.chernKubo >= 0 ? "+" : ""}${t.chernKubo.toFixed(3)}</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Valley Flux C<sub>K</sub> / C<sub>K'</sub></div><div class="vaspan-metric-val">${t.valleyChernPos >= 0 ? "+" : ""}${t.valleyChernPos.toFixed(2)} / ${t.valleyChernNeg >= 0 ? "+" : ""}${t.valleyChernNeg.toFixed(2)}</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Peak |Ω|<sub>max</sub></div><div class="vaspan-metric-val">${t.omAbsMax.toFixed(2)} Å<sup>2</sup></div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Occupied Manifold</div><div class="vaspan-metric-val">${t.nOcc} band${t.nOcc > 1 ? "s" : ""}</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Spin Hall σ<sub>xy</sub><sup>s</sup></div><div class="vaspan-metric-val">${t.spinful ? "Active (e/4π)" : "Spinless"}</div></div>
+        <div class="vaspan-metric-pill" title="FHS Chern C = ${t.chernTotal.toFixed(3)}, Kubo C = ${t.chernKubo.toFixed(3)}${t.z2 != null ? `, Wilson Loop Z2 = ${t.z2}` : ""}"><div class="vaspan-metric-lbl">Topological Invariant</div><div class="vaspan-metric-val" style="color:${invCol};">${invDisp}</div></div>
+        <div class="vaspan-metric-pill" title="Voronoi half-BZ Valley Berry Flux"><div class="vaspan-metric-lbl">Valley Flux C<sub>K</sub> / C<sub>K'</sub></div><div class="vaspan-metric-val">${t.valleyChernPos >= 0 ? "+" : ""}${t.valleyChernPos.toFixed(2)} / ${t.valleyChernNeg >= 0 ? "+" : ""}${t.valleyChernNeg.toFixed(2)}</div></div>
+        <div class="vaspan-metric-pill" title="Marzari–Vanderbilt gauge-invariant Wannier spread Ω_I = ∫ Tr g(k) d²k / A_BZ"><div class="vaspan-metric-lbl">Quantum Spread Ω<sub>I</sub></div><div class="vaspan-metric-val">${t.wannierSpreadOmegaI != null ? t.wannierSpreadOmegaI.toFixed(2) + " Å²" : "—"}</div></div>
+        <div class="vaspan-metric-pill" title="Peak Intrinsic Orbital Hall Conductivity σ^OH_xy (Orbitronics)"><div class="vaspan-metric-lbl">Peak Orbital Hall σ<sup>OH</sup></div><div class="vaspan-metric-val" style="color:${(t.ohcPeak || 0) > 0.5 ? "#7c3aed" : "#334155"};">${ohDisp}</div></div>
+        <div class="vaspan-metric-pill" title="Peak Berry Curvature Dipole |D_xz|, |D_yz| (Nonlinear Hall Effect)"><div class="vaspan-metric-lbl">Berry Dipole |D|<sub>max</sub></div><div class="vaspan-metric-val">${t.bcdPeak != null ? t.bcdPeak.toFixed(3) + " Å" : "—"}</div></div>
+        <div class="vaspan-metric-pill" title="Maximum Berry Curvature Magnitude across 1st BZ"><div class="vaspan-metric-lbl">Peak |Ω|<sub>max</sub></div><div class="vaspan-metric-val">${t.omAbsMax.toFixed(2)} Å<sup>2</sup></div></div>
       `;
     }
     const cbEl = document.getElementById("tb-topo-chern-bands");
     if (cbEl && t.chernPerBand) {
       const fmtC = v => v == null ? "—" : (Math.abs(v) < 0.02 ? "0" : String(Math.round(v)));
       cbEl.title = "Single-band FHS Chern numbers (— indicates bands crossing/entangled with neighbors)";
-      cbEl.innerHTML = `C<sub>n</sub> = [${t.chernPerBand.slice(0, 6).map(fmtC).join(", ")}]`;
+      cbEl.innerHTML = `C<sub>n</sub>=[${t.chernPerBand.slice(0, 5).map(fmtC).join(",")}]`;
     }
     if (document.getElementById("tb-canvas-berry-map")) {
       global.TB_PLOTS.renderBerryMap2D("tb-canvas-berry-map", t, {
-        showSpin: STATE.topoOpts.showSpinMap,
+        mapMode: STATE.topoOpts.mapMode || (STATE.topoOpts.showSpinMap ? "spin" : "berry"),
         asinhScale: STATE.topoOpts.asinhScale
       });
     }
@@ -3607,7 +3688,7 @@
   }
 
   // ==========================================================================
-  // TAB 5: Nanoribbons, Slabs & Open-Boundary Topological Edge States
+  // TAB 5: Nanoribbons, Slabs, Edge States & Sancho-Rubio Semi-Infinite ARPES
   // ==========================================================================
   function renderRibbonTab(stage) {
     const dim = STATE.compiled?.dim || 2;
@@ -3618,51 +3699,90 @@
     const minSafeW = Math.min(4, maxSafeW);
     if (STATE.ribbonOpts.width > maxSafeW) STATE.ribbonOpts.width = maxSafeW;
     if (STATE.ribbonOpts.width < minSafeW) STATE.ribbonOpts.width = minSafeW;
+    const isArpes = dim >= 2 && STATE.ribbonOpts.mode === "arpes";
 
-    const ribCard = buildPlotCard(
-      "tb-canvas-ribbon",
-      dim === 1 ? `(a) 1D Chain (W=${STATE.ribbonOpts.width})` : `(a) ${STATE.ribbonOpts.edgeType === "armchair" ? "Armchair" : "Zigzag"} Ribbon (W=${STATE.ribbonOpts.width})`,
-      "tb-canvas tb-canvas-sq",
-      `<div class="tb-card-slider-row">
-        <span>Red = ${dim === 1 ? "Left End" : "Top Edge"} · Blue = ${dim === 1 ? "Right End" : "Bottom Edge"} · Gray = Bulk</span>
-        <span id="tb-rib-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:600;"></span>
-      </div>`,
-      `<div class="tb-readout-strip"><span><strong>Click any edge state</strong> to inspect |ψ(y)|² • Drag Box-Zoom • Right-click Copy HD / TSV</span></div>`
-    );
+    const ribCard = isArpes
+      ? buildPlotCard(
+          "tb-canvas-ribbon",
+          `(a) Semi-Infinite ${STATE.ribbonOpts.edgeType === "armchair" ? "Armchair" : "Zigzag"} ARPES A_{surf}(k_{∥}, E)`,
+          "tb-canvas tb-canvas-sq",
+          `<div class="tb-card-slider-row">
+            <span>Bright = Surface / Edge Mode (${STATE.ribbonOpts.surfaceSide === "bot" ? "Bottom" : "Top"}) · Dim = Bulk Continuum</span>
+            <span id="tb-rib-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:600;"></span>
+          </div>`,
+          `<div class="tb-readout-strip"><span><strong>Click any k<sub>∥</sub></strong> to slice Surface vs Bulk EDC • Drag Box-Zoom • Right-click Copy HD / TSV</span></div>`
+        )
+      : buildPlotCard(
+          "tb-canvas-ribbon",
+          dim === 1 ? `(a) 1D Chain (W=${STATE.ribbonOpts.width})` : `(a) ${STATE.ribbonOpts.edgeType === "armchair" ? "Armchair" : "Zigzag"} Ribbon (W=${STATE.ribbonOpts.width})`,
+          "tb-canvas tb-canvas-sq",
+          `<div class="tb-card-slider-row">
+            <span>Red = ${dim === 1 ? "Left End" : "Top Edge"} · Blue = ${dim === 1 ? "Right End" : "Bottom Edge"} · Gray = Bulk</span>
+            <span id="tb-rib-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:600;"></span>
+          </div>`,
+          `<div class="tb-readout-strip"><span><strong>Click any edge state</strong> to inspect |ψ(y)|² • Drag Box-Zoom • Right-click Copy HD / TSV</span></div>`
+        );
 
-    const profCard = buildPlotCard(
-      "tb-canvas-edge-prof",
-      "(b) Edge Profile |ψ(y)|^{2}",
-      "tb-canvas tb-canvas-sq",
-      `<div class="tb-card-slider-row">
-        <span id="tb-rib-state-info" class="tb-mono" style="font-size:11px;color:#334155;">Auto-highlighted strongest mid-gap edge mode</span>
-      </div>`,
-      `<div class="tb-readout-strip"><span>Blue bars = Bottom/Left edge cells · Red bars = Top/Right edge cells</span></div>`
-    );
+    const profCard = isArpes
+      ? buildPlotCard(
+          "tb-canvas-edge-prof",
+          "(b) Surface vs Bulk LDOS(E)",
+          "tb-canvas tb-canvas-sq",
+          `<div class="tb-card-slider-row" style="gap:4px;">
+            <button type="button" class="vaspan-subtab-btn ${STATE.ribbonOpts.arpesSlice !== "integrated" ? "active" : ""}" id="tb-arpes-edc" style="padding:2px 6px;font-size:10.8px;">EDC Slice</button>
+            <button type="button" class="vaspan-subtab-btn ${STATE.ribbonOpts.arpesSlice === "integrated" ? "active" : ""}" id="tb-arpes-int" style="padding:2px 6px;font-size:10.8px;">k-Integrated</button>
+            <span id="tb-rib-state-info" class="tb-mono" style="margin-left:auto;font-size:10.8px;color:#334155;">Iterative Sancho–Rubio (2¹⁶ layers)</span>
+          </div>`,
+          `<div class="tb-readout-strip"><span>Red = Semi-infinite surface spectral weight A<sub>surf</sub> · Gray dashed = Bulk A<sub>bulk</sub></span></div>`
+        )
+      : buildPlotCard(
+          "tb-canvas-edge-prof",
+          "(b) Edge Profile |ψ(y)|^{2}",
+          "tb-canvas tb-canvas-sq",
+          `<div class="tb-card-slider-row">
+            <span id="tb-rib-state-info" class="tb-mono" style="font-size:11px;color:#334155;">Auto-highlighted strongest mid-gap edge mode</span>
+          </div>`,
+          `<div class="tb-readout-strip"><span>Blue bars = Bottom/Left edge cells · Red bars = Top/Right edge cells</span></div>`
+        );
 
     stage.innerHTML = `
       <div class="vaspan-metric-strip" id="tb-rib-metric-strip"></div>
       <div class="tb-pane-controls">
         <div class="tb-ctrl-group">
           ${dim >= 2 ? `
-            <button type="button" class="vaspan-subtab-btn ${STATE.ribbonOpts.edgeType === "zigzag" ? "active" : ""}" id="tb-rib-zz">Zigzag Edge</button>
-            <button type="button" class="vaspan-subtab-btn ${STATE.ribbonOpts.edgeType === "armchair" ? "active" : ""}" id="tb-rib-ac">Armchair Edge</button>
+            <button type="button" class="vaspan-subtab-btn ${!isArpes ? "active" : ""}" id="tb-rib-mode-fin" title="Finite-width nanoribbon exact diagonalization">Finite Ribbon</button>
+            <button type="button" class="vaspan-subtab-btn ${isArpes ? "active" : ""}" id="tb-rib-mode-arpes" title="Semi-infinite crystal Surface Green's Function (Sancho–Rubio ARPES)">Semi-Inf ARPES</button>
+            <span style="width:1px;height:18px;background:#e2e8f0;margin:0 2px;"></span>
+            <button type="button" class="vaspan-subtab-btn ${STATE.ribbonOpts.edgeType === "zigzag" ? "active" : ""}" id="tb-rib-zz">Zigzag</button>
+            <button type="button" class="vaspan-subtab-btn ${STATE.ribbonOpts.edgeType === "armchair" ? "active" : ""}" id="tb-rib-ac">Armchair</button>
           ` : `<span style="font-size:12px;font-weight:700;color:#0f766e;">1D Finite Open-Boundary Chain</span>`}
-          <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:#475569;">
-            Width W=<strong class="tb-mono" id="tb-rib-wval">${STATE.ribbonOpts.width}</strong>:
-            <input type="range" class="tb-range" id="tb-rib-wrng" style="width:92px;" min="${minSafeW}" max="${maxSafeW}" step="1" value="${STATE.ribbonOpts.width}" />
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
-            V<sub>top</sub>:
-            <input type="number" id="tb-rib-vtop" class="castep-input-sm tb-mono" min="-2" max="2" step="0.1" value="${STATE.ribbonOpts.vTop}" style="width:52px;" />
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
-            V<sub>bot</sub>:
-            <input type="number" id="tb-rib-vbot" class="castep-input-sm tb-mono" min="-2" max="2" step="0.1" value="${STATE.ribbonOpts.vBot}" style="width:52px;" />
-          </label>
+          ${isArpes ? `
+            <select class="castep-input" id="tb-rib-surfside" style="width:auto;padding:2px 6px;font-size:11.5px;" title="Exposed semi-infinite crystal termination">
+              <option value="top" ${STATE.ribbonOpts.surfaceSide !== "bot" ? "selected" : ""}>Top Surface</option>
+              <option value="bot" ${STATE.ribbonOpts.surfaceSide === "bot" ? "selected" : ""}>Bottom Surface</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+              V<sub>surf</sub>:
+              <input type="number" id="tb-rib-vsurf" class="castep-input-sm tb-mono" min="-2" max="2" step="0.1" value="${STATE.ribbonOpts.surfaceSide === "bot" ? STATE.ribbonOpts.vBot : STATE.ribbonOpts.vTop}" style="width:54px;" />
+            </label>
+            <button type="button" class="btn btn-primary btn-sm" id="tb-rib-recompute">↻ Compute</button>
+          ` : `
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:#475569;">
+              W=<strong class="tb-mono" id="tb-rib-wval">${STATE.ribbonOpts.width}</strong>:
+              <input type="range" class="tb-range" id="tb-rib-wrng" style="width:82px;" min="${minSafeW}" max="${maxSafeW}" step="1" value="${STATE.ribbonOpts.width}" />
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+              V<sub>top</sub>:
+              <input type="number" id="tb-rib-vtop" class="castep-input-sm tb-mono" min="-2" max="2" step="0.1" value="${STATE.ribbonOpts.vTop}" style="width:52px;" />
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
+              V<sub>bot</sub>:
+              <input type="number" id="tb-rib-vbot" class="castep-input-sm tb-mono" min="-2" max="2" step="0.1" value="${STATE.ribbonOpts.vBot}" style="width:52px;" />
+            </label>
+          `}
         </div>
         <div class="tb-ctrl-group">
-          <button type="button" class="btn btn-teal btn-sm" onclick="TB_PLOTS.copyCanvasPairHD(['tb-canvas-ribbon','tb-canvas-edge-prof'], 'TB_${esc(STATE.modelId)}_Ribbon')">📋 Copy Pair HD</button>
+          <button type="button" class="btn btn-teal btn-sm" onclick="TB_PLOTS.copyCanvasPairHD(['tb-canvas-ribbon','tb-canvas-edge-prof'], 'TB_${esc(STATE.modelId)}_${isArpes ? "ARPES" : "Ribbon"}')">📋 Copy Pair HD</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-ribbon'); TB_PLOTS.resetZoom('tb-canvas-edge-prof');">↺ Reset Both Zooms</button>
         </div>
       </div>
@@ -3674,8 +3794,29 @@
     `;
 
     document.getElementById("tb-rib-prog-stop")?.addEventListener("click", () => cancelAuxJob("ribbon"));
-    document.getElementById("tb-rib-zz")?.addEventListener("click", () => { STATE.ribbonOpts.edgeType = "zigzag"; renderRibbonTab(stage); solveRibbon(); });
-    document.getElementById("tb-rib-ac")?.addEventListener("click", () => { STATE.ribbonOpts.edgeType = "armchair"; renderRibbonTab(stage); solveRibbon(); });
+    document.getElementById("tb-rib-mode-fin")?.addEventListener("click", () => {
+      STATE.ribbonOpts.mode = "finite";
+      global.TB_PLOTS.resetZoom("tb-canvas-ribbon"); global.TB_PLOTS.resetZoom("tb-canvas-edge-prof");
+      renderRibbonTab(stage);
+      if (!STATE.ribbon) solveRibbon(); else drawRibbonCanvases();
+    });
+    document.getElementById("tb-rib-mode-arpes")?.addEventListener("click", () => {
+      STATE.ribbonOpts.mode = "arpes";
+      global.TB_PLOTS.resetZoom("tb-canvas-ribbon"); global.TB_PLOTS.resetZoom("tb-canvas-edge-prof");
+      renderRibbonTab(stage);
+      if (!STATE.surfaceGreen) solveRibbon(); else drawRibbonCanvases();
+    });
+    document.getElementById("tb-rib-zz")?.addEventListener("click", () => { STATE.ribbonOpts.edgeType = "zigzag"; STATE.ribbon = null; STATE.surfaceGreen = null; renderRibbonTab(stage); solveRibbon(); });
+    document.getElementById("tb-rib-ac")?.addEventListener("click", () => { STATE.ribbonOpts.edgeType = "armchair"; STATE.ribbon = null; STATE.surfaceGreen = null; renderRibbonTab(stage); solveRibbon(); });
+    document.getElementById("tb-rib-surfside")?.addEventListener("change", e => { STATE.ribbonOpts.surfaceSide = e.target.value; STATE.surfaceGreen = null; renderRibbonTab(stage); solveRibbon(); });
+    document.getElementById("tb-rib-vsurf")?.addEventListener("change", e => {
+      const v = parseFloat(e.target.value) || 0;
+      if (STATE.ribbonOpts.surfaceSide === "bot") STATE.ribbonOpts.vBot = v; else STATE.ribbonOpts.vTop = v;
+      solveRibbon();
+    });
+    document.getElementById("tb-rib-recompute")?.addEventListener("click", () => solveRibbon());
+    document.getElementById("tb-arpes-edc")?.addEventListener("click", () => { STATE.ribbonOpts.arpesSlice = "edc"; renderRibbonTab(stage); drawRibbonCanvases(); });
+    document.getElementById("tb-arpes-int")?.addEventListener("click", () => { STATE.ribbonOpts.arpesSlice = "integrated"; renderRibbonTab(stage); drawRibbonCanvases(); });
     document.getElementById("tb-rib-wrng")?.addEventListener("input", e => {
       STATE.ribbonOpts.width = parseInt(e.target.value, 10) || 14;
       document.getElementById("tb-rib-wval").textContent = String(STATE.ribbonOpts.width);
@@ -3684,8 +3825,29 @@
     document.getElementById("tb-rib-vtop")?.addEventListener("change", e => { STATE.ribbonOpts.vTop = parseFloat(e.target.value) || 0; solveRibbon(); });
     document.getElementById("tb-rib-vbot")?.addEventListener("change", e => { STATE.ribbonOpts.vBot = parseFloat(e.target.value) || 0; solveRibbon(); });
 
-    if (!STATE.ribbon) solveRibbon();
-    else drawRibbonCanvases();
+    if (isArpes) {
+      if (!STATE.surfaceGreen) solveRibbon();
+      else drawRibbonCanvases();
+    } else {
+      if (!STATE.ribbon) solveRibbon();
+      else drawRibbonCanvases();
+    }
+  }
+
+  function pickArpesKParAt(xv) {
+    const sg = STATE.surfaceGreen;
+    if (!sg || !sg.kArr?.length) return;
+    let bestIk = 0, bestD = Infinity;
+    for (let ik = 0; ik < sg.nk; ik++) {
+      const d = Math.abs(sg.kArr[ik] - xv);
+      if (d < bestD) { bestD = d; bestIk = ik; }
+    }
+    sg.pickIk = bestIk;
+    sg.pickKPar = sg.kArr[bestIk];
+    sg.sliceSurf = Array.from({ length: sg.nE }, (_, ie) => sg.aSurf[ie * sg.nk + bestIk]);
+    sg.sliceBulk = Array.from({ length: sg.nE }, (_, ie) => sg.aBulk[ie * sg.nk + bestIk]);
+    STATE.ribbonOpts.arpesSlice = "edc";
+    drawRibbonCanvases();
   }
 
   function pickRibbonStateAt(xv, yv) {
@@ -3714,8 +3876,44 @@
   }
 
   function drawRibbonCanvases() {
-    const r = STATE.ribbon;
+    const isArpes = (STATE.compiled?.dim || 2) >= 2 && STATE.ribbonOpts.mode === "arpes";
     const stEl = document.getElementById("tb-rib-status");
+    if (isArpes) {
+      const sg = STATE.surfaceGreen;
+      if (stEl) stEl.textContent = STATE.ribbonBusy ? "Sancho–Rubio..." : (sg ? `${sg.nk}×${sg.nE} ARPES` : "");
+      if (!sg) return;
+      const strip = document.getElementById("tb-rib-metric-strip");
+      if (strip) {
+        strip.innerHTML = `
+          <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Surface Method</div><div class="vaspan-metric-val" style="color:#0f766e;">Sancho–Rubio (∞)</div></div>
+          <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Termination</div><div class="vaspan-metric-val">${sg.edgeType === "armchair" ? "Armchair" : "Zigzag"} (${sg.surfaceSide === "bot" ? "Bot" : "Top"})</div></div>
+          <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Principal Layer</div><div class="vaspan-metric-val">${sg.Lpl} cell (${sg.Mpl}×${sg.Mpl})</div></div>
+          <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">ARPES Grid</div><div class="vaspan-metric-val">${sg.nk} k∥ × ${sg.nE} E</div></div>
+          <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Broadening η</div><div class="vaspan-metric-val">${(sg.eta * 1000).toFixed(0)} meV</div></div>
+          <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">EDC Slice k<sub>∥</sub>a</div><div class="vaspan-metric-val">${fmt(sg.pickKPar, 2)} rad</div></div>
+        `;
+      }
+      const infoEl = document.getElementById("tb-rib-state-info");
+      if (infoEl) {
+        infoEl.innerHTML = STATE.ribbonOpts.arpesSlice === "integrated"
+          ? `k-integrated Surface vs Bulk LDOS(E) (${sg.nk} k<sub>∥</sub>-pts)`
+          : `EDC at k<sub>∥</sub>a = ${fmt(sg.pickKPar, 2)} rad · Peak A<sub>surf</sub> = ${sg.maxA.toFixed(1)} eV<sup>−1</sup>`;
+      }
+      if (document.getElementById("tb-canvas-ribbon")) {
+        global.TB_PLOTS.renderSurfaceGreenPlot("tb-canvas-ribbon", sg, {
+          eFermi: STATE.dos?.eFermi ?? STATE.bands?.summary?.eFermi,
+          onPickKPar: pickArpesKParAt
+        });
+      }
+      if (document.getElementById("tb-canvas-edge-prof")) {
+        global.TB_PLOTS.renderSurfaceLdosPlot("tb-canvas-edge-prof", sg, {
+          sliceMode: STATE.ribbonOpts.arpesSlice
+        });
+      }
+      return;
+    }
+
+    const r = STATE.ribbon;
     if (stEl) stEl.textContent = STATE.ribbonBusy ? "Diagonalizing..." : (r ? `${r.nBands}×${r.nBands} ribbon` : "");
     if (!r) return;
 
@@ -3747,20 +3945,34 @@
   }
 
   // ==========================================================================
-  // TAB 6: Kubo-Greenwood Optical Conductivity & Valley Circular Dichroism
+  // TAB 6: Kubo-Greenwood Optical Conductivity, Kramers-Kronig, Nonlinear Shift Current & Valley CD
   // ==========================================================================
   function renderOpticsTab(stage) {
+    const om = STATE.opticsOpts.mode || "linear";
+    const optTitle = om === "complex" ? "(a) Complex σ_{xx}(ω) (Re & Im)"
+      : om === "circular" ? "(a) Circular σ_{+}(ω) / σ_{−}(ω)"
+      : om === "shift" ? "(a) Nonlinear Shift Current σ^{abc}(ω)"
+      : om === "jdos" ? "(a) Joint DOS JDOS(ω)"
+      : "(a) Optical Conductivity σ(ω)";
+    const optFoot = om === "complex"
+      ? `<span>Causal Kramers–Kronig Re σ<sub>xx</sub> (absorption) &amp; Im σ<sub>xx</sub> (dispersion, Im σ(0) → 0)</span>`
+      : om === "shift"
+        ? `<span>2nd-order bulk photovoltaic shift current σ<sup>yyy</sup>, σ<sup>xxx</sup> (Sipe–Shkrebtii / WannierBerri, μA·nm/V²)</span>`
+        : `<span>Normalized to universal 2D σ<sub>0</sub> = e²/4ħ (2D absorbance A = πα ≈ 2.293% × Re σ/σ<sub>0</sub>)</span>`;
+
     const specCard = buildPlotCard(
       "tb-canvas-optics",
-      "(a) Optical Conductivity σ(ω)",
+      optTitle,
       "tb-canvas tb-canvas-sq",
-      `<div class="tb-card-slider-row">
-        <button type="button" class="vaspan-subtab-btn ${STATE.opticsOpts.mode === "linear" ? "active" : ""}" id="tb-opt-lin" style="padding:3px 7px;font-size:11px;">Re σ<sub>xx</sub>/σ<sub>yy</sub></button>
-        <button type="button" class="vaspan-subtab-btn ${STATE.opticsOpts.mode === "circular" ? "active" : ""}" id="tb-opt-circ" style="padding:3px 7px;font-size:11px;">σ<sub>+</sub> / σ<sub>−</sub></button>
-        <button type="button" class="vaspan-subtab-btn ${STATE.opticsOpts.mode === "jdos" ? "active" : ""}" id="tb-opt-jdos" style="padding:3px 7px;font-size:11px;">JDOS</button>
-        <span id="tb-opt-status" style="margin-left:auto;font-size:11px;color:#0f766e;font-weight:600;"></span>
+      `<div class="tb-card-slider-row" style="gap:4px;">
+        <button type="button" class="vaspan-subtab-btn ${om === "linear" ? "active" : ""}" id="tb-opt-lin" style="padding:2px 6px;font-size:10.8px;">Re σ</button>
+        <button type="button" class="vaspan-subtab-btn ${om === "complex" ? "active" : ""}" id="tb-opt-cplx" style="padding:2px 6px;font-size:10.8px;" title="Causal Complex Conductivity Re σ + i Im σ">Re/Im</button>
+        <button type="button" class="vaspan-subtab-btn ${om === "circular" ? "active" : ""}" id="tb-opt-circ" style="padding:2px 6px;font-size:10.8px;">σ<sub>±</sub></button>
+        <button type="button" class="vaspan-subtab-btn ${om === "shift" ? "active" : ""}" id="tb-opt-shift" style="padding:2px 6px;font-size:10.8px;" title="2nd-Order Nonlinear Shift Current (Bulk Photovoltaic Effect)">Shift σ<sup>3</sup></button>
+        <button type="button" class="vaspan-subtab-btn ${om === "jdos" ? "active" : ""}" id="tb-opt-jdos" style="padding:2px 6px;font-size:10.8px;">JDOS</button>
+        <span id="tb-opt-status" style="margin-left:auto;font-size:10.8px;color:#0f766e;font-weight:600;"></span>
       </div>`,
-      `<div class="tb-readout-strip"><span>Normalized to universal 2D optical conductivity σ<sub>0</sub> = e²/4ħ (Graphene = 1.0)</span></div>`
+      `<div class="tb-readout-strip">${optFoot}</div>`
     );
 
     const cdCard = buildPlotCard(
@@ -3779,11 +3991,11 @@
         <div class="tb-ctrl-group">
           <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
             ω<sub>max</sub> (eV):
-            <input type="number" id="tb-opt-wmax" class="castep-input-sm tb-mono" min="1.5" max="12" step="0.5" value="${STATE.opticsOpts.wMax}" style="width:56px;" />
+            <input type="number" id="tb-opt-wmax" class="castep-input-sm tb-mono" min="1.5" max="12" step="0.5" value="${STATE.opticsOpts.wMax}" style="width:64px;" />
           </label>
           <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
             γ (eV):
-            <input type="number" id="tb-opt-gamma" class="castep-input-sm tb-mono" min="0.015" max="0.25" step="0.01" value="${STATE.opticsOpts.gamma}" style="width:58px;" />
+            <input type="number" id="tb-opt-gamma" class="castep-input-sm tb-mono" min="0.015" max="0.25" step="0.01" value="${STATE.opticsOpts.gamma}" style="width:68px;" />
           </label>
           <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
             k-Mesh:
@@ -3808,9 +4020,12 @@
     `;
 
     document.getElementById("tb-opt-prog-stop")?.addEventListener("click", () => cancelAuxJob("optics"));
-    document.getElementById("tb-opt-lin")?.addEventListener("click", () => { STATE.opticsOpts.mode = "linear"; renderOpticsTab(stage); drawOpticsCanvases(); });
-    document.getElementById("tb-opt-circ")?.addEventListener("click", () => { STATE.opticsOpts.mode = "circular"; renderOpticsTab(stage); drawOpticsCanvases(); });
-    document.getElementById("tb-opt-jdos")?.addEventListener("click", () => { STATE.opticsOpts.mode = "jdos"; renderOpticsTab(stage); drawOpticsCanvases(); });
+    const setOptMode = (m) => { STATE.opticsOpts.mode = m; renderOpticsTab(stage); };
+    document.getElementById("tb-opt-lin")?.addEventListener("click", () => setOptMode("linear"));
+    document.getElementById("tb-opt-cplx")?.addEventListener("click", () => setOptMode("complex"));
+    document.getElementById("tb-opt-circ")?.addEventListener("click", () => setOptMode("circular"));
+    document.getElementById("tb-opt-shift")?.addEventListener("click", () => setOptMode("shift"));
+    document.getElementById("tb-opt-jdos")?.addEventListener("click", () => setOptMode("jdos"));
     document.getElementById("tb-opt-wmax")?.addEventListener("change", e => { STATE.opticsOpts.wMax = Math.max(1.5, parseFloat(e.target.value) || 5.5); solveOptics(); });
     document.getElementById("tb-opt-gamma")?.addEventListener("change", e => { STATE.opticsOpts.gamma = Math.max(0.015, parseFloat(e.target.value) || 0.055); solveOptics(); });
     document.getElementById("tb-opt-nk")?.addEventListener("change", e => { STATE.opticsOpts.nk = parseInt(e.target.value, 10) || 24; solveOptics(); });
@@ -3827,12 +4042,16 @@
     if (!o) return;
     const strip = document.getElementById("tb-opt-metric-strip");
     if (strip) {
+      const absPct = o.peakAbsPct != null ? o.peakAbsPct : (o.peakSig * 2.2925);
+      const shiftDisp = o.shiftYYY
+        ? (o.peakShift < 1e-4 ? "0.00 (Inv. Sym)" : `${o.peakShift.toFixed(1)} μA·nm/V²`)
+        : "N > 24";
       strip.innerHTML = `
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Peak Re σ<sub>xx</sub></div><div class="vaspan-metric-val">${o.peakSig.toFixed(2)} σ<sub>0</sub></div></div>
+        <div class="vaspan-metric-pill" title="Peak optical conductivity Re σ_xx in σ₀ = e²/4ħ and 2D sheet absorbance A = πα Re σ/σ₀"><div class="vaspan-metric-lbl">Peak Re σ<sub>xx</sub> (Abs)</div><div class="vaspan-metric-val">${o.peakSig.toFixed(2)} σ<sub>0</sub> (${absPct.toFixed(1)}%)</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Peak Energy ħω</div><div class="vaspan-metric-val">${o.peakW.toFixed(2)} eV</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Valley CD η(K)</div><div class="vaspan-metric-val" style="color:#dc2626;">${(o.etaK * 100 >= 0 ? "+" : "") + (o.etaK * 100).toFixed(1)}%</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Valley CD η(K')</div><div class="vaspan-metric-val" style="color:#1d4ed8;">${(o.etaKp * 100 >= 0 ? "+" : "") + (o.etaKp * 100).toFixed(1)}%</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Broadening γ</div><div class="vaspan-metric-val">${(o.gamma * 1000).toFixed(0)} meV</div></div>
+        <div class="vaspan-metric-pill" title="Peak 2nd-order bulk photovoltaic shift current conductivity |σ^yyy|, |σ^xxx|"><div class="vaspan-metric-lbl">Peak Shift |σ<sup>3</sup>|</div><div class="vaspan-metric-val" style="color:${(o.peakShift || 0) > 1 ? "#b45309" : "#334155"};">${shiftDisp}</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Fermi Level E<sub>F</sub></div><div class="vaspan-metric-val">${fmt(o.eFermi, 3)} eV</div></div>
       `;
     }

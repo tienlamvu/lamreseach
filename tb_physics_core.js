@@ -1157,6 +1157,27 @@
       sRe[i] = t.sre; sIm[i] = t.sim;
     }
 
+    // Precompute exact atomic orbital angular momentum L_z operator (Condon-Shortley real harmonics)
+    // <px|Lz|py> = -i, <dxy|Lz|dx2-y2> = +2i, <dyz|Lz|dzx> = +i (purely imaginary Hermitian Lz = i * im)
+    const lzPairs = [];
+    siteOrbGroups.forEach(group => {
+      const byO = {};
+      group.forEach(o => { byO[o.orb] = o.idx; });
+      const addLz = (oa, ob, imVal) => {
+        const a = byO[oa], b = byO[ob];
+        if (a == null || b == null) return;
+        lzPairs.push({ a, b, im: imVal });
+        lzPairs.push({ a: b, b: a, im: -imVal });
+        if (spinful) {
+          lzPairs.push({ a: a + nOrb, b: b + nOrb, im: imVal });
+          lzPairs.push({ a: b + nOrb, b: a + nOrb, im: -imVal });
+        }
+      };
+      addLz("px", "py", -1);
+      addLz("dxy", "dx2-y2", 2);
+      addLz("dyz", "dzx", 1);
+    });
+
     const rawFold = Array.isArray(spec.supercellFold) && spec.supercellFold.length === 3
       ? spec.supercellFold.map(v => Math.max(1, Math.min(6, Math.round(Number(v) || 1))))
       : [1, 1, 1];
@@ -1170,6 +1191,8 @@
       __compiled: true,
       dim, A, A0, B, sites, orbitals, nOrb, spinful, N, hasOverlap, gauge,
       M, tA, tB, tDx, tDy, tDz, tVx, tVy, tVz, tRe, tIm, sRe, sIm,
+      lzPairs,
+      hasLz: lzPairs.length > 0,
       spinBlockMode: sb.mode,
       upIdx: sb.upIdx,
       dnIdx: sb.dnIdx,
@@ -1370,7 +1393,37 @@
     return { ...eig, ...mat };
   }
 
-  // ---- Expectation values from Eigenvector column `col`: Orbital/Sublattice weights, <Sx,Sy,Sz>, v_g ----
+  // ---- Exact Mulliken Orbital Population Weights (Exact sum = 1.0 even for Non-Orthogonal S(k) != I!) ----
+  function computeMullikenOrbWeights(compiled, sol, col, outBuf) {
+    const N = compiled.N;
+    const nOrb = compiled.nOrb;
+    const vre = sol.vre, vim = sol.vim;
+    if (!compiled.hasOverlap || !sol.Sre) {
+      for (let i = 0; i < nOrb; i++) {
+        let w = vre[i * N + col] ** 2 + vim[i * N + col] ** 2;
+        if (compiled.spinful) w += vre[(i + nOrb) * N + col] ** 2 + vim[(i + nOrb) * N + col] ** 2;
+        outBuf[i] = w;
+      }
+      return;
+    }
+    const Sre = sol.Sre, Sim = sol.Sim;
+    for (let i = 0; i < nOrb; i++) outBuf[i] = 0;
+    for (let i = 0; i < N; i++) {
+      const cir = vre[i * N + col], cii = vim[i * N + col];
+      const row = i * N;
+      let scr = 0, sci = 0;
+      for (let j = 0; j < N; j++) {
+        const sr = Sre[row + j], si = Sim[row + j];
+        const cjr = vre[j * N + col], cji = vim[j * N + col];
+        scr += sr * cjr - si * cji;
+        sci += sr * cji + si * cjr;
+      }
+      // Re[c_i^* (S c)_i]
+      outBuf[i % nOrb] += cir * scr + cii * sci;
+    }
+  }
+
+  // ---- Expectation values from Eigenvector column `col`: <Sx,Sy,Sz>, <Lz>, v_g ----
   function computeBandObservables(compiled, sol, col) {
     const N = compiled.N;
     const nOrb = compiled.nOrb;
@@ -1385,15 +1438,29 @@
         const upW = ur * ur + ui * ui;
         const dnW = dr * dr + di * di;
         sz += (upW - dnW);
-        // 2 Re(u* d) and 2 Im(u* d) -> Pauli expectation in [-1, +1]
         sx += 2 * (ur * dr + ui * di);
         sy += 2 * (ur * di - ui * dr);
       }
     }
 
-    // Group velocity v_mu = (1/hbar) * <c | dH/dk_mu | c> (in eV*A / hbar = A/fs; multiply by 1e5 for m/s)
+    // Atomic orbital angular momentum expectation <Lz> (in units of hbar, exact Condon-Shortley!)
+    let lz = 0;
+    if (compiled.hasLz) {
+      const pairs = compiled.lzPairs;
+      for (let p = 0; p < pairs.length; p++) {
+        const { a, b, im } = pairs[p];
+        const car = vre[a * N + col], cai = vim[a * N + col];
+        const cbr = vre[b * N + col], cbi = vim[b * N + col];
+        // Re[ (car - i cai) * (i * im) * (cbr + i cbi) ] = im * (cai*cbr - car*cbi)
+        lz += im * (cai * cbr - car * cbi);
+      }
+    }
+
+    // Group velocity v_mu = (1/hbar) * <c | dH/dk_mu - E dS/dk_mu | c> (exact Graf-Vogl for non-orthogonal!)
     let vx = 0, vy = 0, vz = 0;
     if (sol.dHxRe) {
+      const En = sol.evals ? sol.evals[col] : 0;
+      const hasDS = Boolean(compiled.hasOverlap && sol.dSxRe);
       for (let i = 0; i < N; i++) {
         const cir = vre[i * N + col], cii = vim[i * N + col];
         if (cir === 0 && cii === 0) continue;
@@ -1401,12 +1468,16 @@
         for (let j = 0; j < N; j++) {
           const cjr = vre[j * N + col], cji = vim[j * N + col];
           if (cjr === 0 && cji === 0) continue;
-          // c_i* * c_j = (cir*cjr + cii*cji) + i*(cir*cji - cii*cjr)
           const pr = cir * cjr + cii * cji;
           const pi = cir * cji - cii * cjr;
-          // Re[ (c_i* c_j) * (dH_ij) ]
-          vx += pr * sol.dHxRe[row + j] - pi * sol.dHxIm[row + j];
-          vy += pr * sol.dHyRe[row + j] - pi * sol.dHyIm[row + j];
+          let hxr = sol.dHxRe[row + j], hxi = sol.dHxIm[row + j];
+          let hyr = sol.dHyRe[row + j], hyi = sol.dHyIm[row + j];
+          if (hasDS) {
+            hxr -= En * sol.dSxRe[row + j]; hxi -= En * sol.dSxIm[row + j];
+            hyr -= En * sol.dSyRe[row + j]; hyi -= En * sol.dSyIm[row + j];
+          }
+          vx += pr * hxr - pi * hxi;
+          vy += pr * hyr - pi * hyi;
           vz += pr * sol.dHzRe[row + j] - pi * sol.dHzIm[row + j];
         }
       }
@@ -1415,7 +1486,7 @@
       vz /= HBAR_EV_FS;
     }
 
-    return { sx, sy, sz, vx, vy, vz, vMagMs: Math.hypot(vx, vy, vz) * VEL_A_PER_FS_TO_M_PER_S };
+    return { sx, sy, sz, lz, vx, vy, vz, vMagMs: Math.hypot(vx, vy, vz) * VEL_A_PER_FS_TO_M_PER_S };
   }
 
   // ---- Compute Complete 1D High-Symmetry Band Structure + Fat-Bands + Gap/Mass Telemetry ----
@@ -1476,6 +1547,7 @@
     const spinX = Array.from({ length: Nfold }, () => new Float64Array(nk));
     const spinY = Array.from({ length: Nfold }, () => new Float64Array(nk));
     const spinZ = Array.from({ length: Nfold }, () => new Float64Array(nk));
+    const orbLz = Array.from({ length: Nfold }, () => new Float64Array(nk));
     const velMag = Array.from({ length: Nfold }, () => new Float64Array(nk));
 
     // Unique orbital character groups & sublattices
@@ -1485,6 +1557,7 @@
     orbNames.forEach(nm => { orbWeights[nm] = Array.from({ length: Nfold }, () => new Float64Array(nk)); });
     const subWeights = {};
     subNames.forEach(nm => { subWeights[nm] = Array.from({ length: Nfold }, () => new Float64Array(nk)); });
+    const mulBuf = new Float64Array(nOrb);
 
     let eMin = Infinity, eMax = -Infinity;
     if (foldFactor === 1) {
@@ -1501,14 +1574,13 @@
           spinX[b][ik] = obs.sx;
           spinY[b][ik] = obs.sy;
           spinZ[b][ik] = obs.sz;
+          orbLz[b][ik] = obs.lz;
           velMag[b][ik] = obs.vMagMs;
 
-          // Accumulate orbital & sublattice projections
+          // Exact Mulliken orbital & sublattice projections (exact sum=1 even for S(k)!=I!)
+          computeMullikenOrbWeights(compiled, sol, b, mulBuf);
           for (let i = 0; i < nOrb; i++) {
-            let w = sol.vre[i * N + b] ** 2 + sol.vim[i * N + b] ** 2;
-            if (compiled.spinful) {
-              w += sol.vre[(i + nOrb) * N + b] ** 2 + sol.vim[(i + nOrb) * N + b] ** 2;
-            }
+            const w = mulBuf[i];
             orbWeights[compiled.orbitals[i].orb][b][ik] += w;
             subWeights[compiled.orbitals[i].sublattice][b][ik] += w;
           }
@@ -1531,13 +1603,13 @@
                 const obs = computeBandObservables(compiled, sol, b);
                 const ow = new Float64Array(orbNames.length);
                 const sw = new Float64Array(subNames.length);
+                computeMullikenOrbWeights(compiled, sol, b, mulBuf);
                 for (let i = 0; i < nOrb; i++) {
-                  let w = sol.vre[i * N + b] ** 2 + sol.vim[i * N + b] ** 2;
-                  if (compiled.spinful) w += sol.vre[(i + nOrb) * N + b] ** 2 + sol.vim[(i + nOrb) * N + b] ** 2;
+                  const w = mulBuf[i];
                   ow[orbIdxOf[i]] += w;
                   sw[subIdxOf[i]] += w;
                 }
-                states.push({ E: sol.evals[b], sx: obs.sx, sy: obs.sy, sz: obs.sz, vMagMs: obs.vMagMs, ow, sw });
+                states.push({ E: sol.evals[b], sx: obs.sx, sy: obs.sy, sz: obs.sz, lz: obs.lz, vMagMs: obs.vMagMs, ow, sw });
               }
             }
           }
@@ -1549,6 +1621,7 @@
           if (st.E < eMin) eMin = st.E;
           if (st.E > eMax) eMax = st.E;
           spinX[b][ik] = st.sx; spinY[b][ik] = st.sy; spinZ[b][ik] = st.sz;
+          orbLz[b][ik] = st.lz;
           velMag[b][ik] = st.vMagMs;
           for (let oi = 0; oi < orbNames.length; oi++) orbWeights[orbNames[oi]][b][ik] = st.ow[oi];
           for (let si = 0; si < subNames.length; si++) subWeights[subNames[si]][b][ik] = st.sw[si];
@@ -1630,6 +1703,7 @@
       nBands: Nfold,
       nOrb,
       spinful: compiled.spinful,
+      hasLz: compiled.hasLz,
       foldFactor,
       supercellFold: compiled.supercellFold,
       nk,
@@ -1641,6 +1715,7 @@
       spinX: spinX.map(a => Array.from(a)),
       spinY: spinY.map(a => Array.from(a)),
       spinZ: spinZ.map(a => Array.from(a)),
+      orbLz: orbLz.map(a => Array.from(a)),
       velMag: velMag.map(a => Array.from(a)),
       orbNames,
       subNames,
@@ -1648,6 +1723,7 @@
       subWeights: Object.fromEntries(subNames.map(k => [k, subWeights[k].map(a => Array.from(a))])),
       summary: {
         eMin, eMax,
+        eFermi: (vbm && cbm) ? (gap > 1e-4 ? 0.5 * (vbm.E + cbm.E) : vbm.E) : 0.5 * (eMin + eMax),
         totalSpan: eMax - eMin,
         bandwidth0: bandwidths[0] || 0,
         bandwidths,
@@ -1797,6 +1873,7 @@
 
     const allE = new Float64Array(totalK * N);
     const allOrbW = Array.from({ length: nOrbGrp }, () => new Float64Array(totalK * N));
+    const mulBuf = new Float64Array(nOrb);
     let eMin = Infinity, eMax = -Infinity;
     let cursor = 0;
 
@@ -1813,12 +1890,9 @@
             allE[cursor] = E;
             if (E < eMin) eMin = E;
             if (E > eMax) eMax = E;
+            computeMullikenOrbWeights(compiled, sol, b, mulBuf);
             for (let i = 0; i < nOrb; i++) {
-              let w = sol.vre[i * N + b] ** 2 + sol.vim[i * N + b] ** 2;
-              if (compiled.spinful) {
-                w += sol.vre[(i + nOrb) * N + b] ** 2 + sol.vim[(i + nOrb) * N + b] ** 2;
-              }
-              allOrbW[orbIndexMap[i]][cursor] += w;
+              allOrbW[orbIndexMap[i]][cursor] += mulBuf[i];
             }
             cursor++;
           }
@@ -2021,18 +2095,239 @@
     return [sign * detR, sign * detI];
   }
 
-  // Exact O(nnz*N + N^3) Velocity & Spin-Current Transformation into Eigenbasis (fixes old O(N^4) bug!)
-  // Exploits: (1) Sparse non-zero entries of dHx/dHy, (2) Exact spin-block decoupling when H_up_dn = 0,
-  // (3) Precomputed tsX = dHx*(S_z*V) for spin-coupled systems, and (4) Non-orthogonal Graf-Vogl -0.5*(En+Em)*dS!
+  // ---- Fast Complex Matrix Operations (Gauss-Jordan Inversion, Polar Unitarization, Unitary Phase Solver) ----
+  function complexMatMul(Are, Aim, Bre, Bim, m) {
+    const Cre = new Float64Array(m * m), Cim = new Float64Array(m * m);
+    for (let i = 0; i < m; i++) {
+      const iM = i * m;
+      for (let k = 0; k < m; k++) {
+        const ar = Are[iM + k], ai = Aim[iM + k];
+        if (ar === 0 && ai === 0) continue;
+        const kM = k * m;
+        for (let j = 0; j < m; j++) {
+          const br = Bre[kM + j], bi = Bim[kM + j];
+          Cre[iM + j] += ar * br - ai * bi;
+          Cim[iM + j] += ar * bi + ai * br;
+        }
+      }
+    }
+    return { re: Cre, im: Cim };
+  }
+
+  function complexMatInv(Are, Aim, m) {
+    // Partial-pivoting Gauss-Jordan complex matrix inverse (for Sancho-Rubio Surface Green's Function)
+    const re = new Float64Array(Are), im = new Float64Array(Aim);
+    const ire = new Float64Array(m * m), iim = new Float64Array(m * m);
+    for (let i = 0; i < m; i++) ire[i * m + i] = 1.0;
+
+    for (let k = 0; k < m; k++) {
+      let piv = k, maxA = 0;
+      for (let i = k; i < m; i++) {
+        const a = re[i * m + k] * re[i * m + k] + im[i * m + k] * im[i * m + k];
+        if (a > maxA) { maxA = a; piv = i; }
+      }
+      if (maxA < 1e-28) {
+        // Tiny regulator prevents NaN on exact resonance
+        re[k * m + k] += 1e-12;
+        maxA = re[k * m + k] * re[k * m + k] + im[k * m + k] * im[k * m + k];
+      }
+      if (piv !== k) {
+        const kM = k * m, pM = piv * m;
+        for (let j = 0; j < m; j++) {
+          let t = re[kM + j]; re[kM + j] = re[pM + j]; re[pM + j] = t;
+          t = im[kM + j]; im[kM + j] = im[pM + j]; im[pM + j] = t;
+          t = ire[kM + j]; ire[kM + j] = ire[pM + j]; ire[pM + j] = t;
+          t = iim[kM + j]; iim[kM + j] = iim[pM + j]; iim[pM + j] = t;
+        }
+      }
+      const kM = k * m;
+      const pr = re[kM + k], pi = im[kM + k];
+      const invNorm = 1.0 / (pr * pr + pi * pi);
+      const ir = pr * invNorm, ii = -pi * invNorm;
+      for (let j = 0; j < m; j++) {
+        const ar = re[kM + j], ai = im[kM + j];
+        re[kM + j] = ar * ir - ai * ii;
+        im[kM + j] = ar * ii + ai * ir;
+        const br = ire[kM + j], bi = iim[kM + j];
+        ire[kM + j] = br * ir - bi * ii;
+        iim[kM + j] = br * ii + bi * ir;
+      }
+      for (let i = 0; i < m; i++) {
+        if (i === k) continue;
+        const iM = i * m;
+        const fr = re[iM + k], fi = im[iM + k];
+        if (fr === 0 && fi === 0) continue;
+        for (let j = 0; j < m; j++) {
+          const ar = re[kM + j], ai = im[kM + j];
+          re[iM + j] -= fr * ar - fi * ai;
+          im[iM + j] -= fr * ai + fi * ar;
+          const br = ire[kM + j], bi = iim[kM + j];
+          ire[iM + j] -= fr * br - fi * bi;
+          iim[iM + j] -= fr * bi + fi * br;
+        }
+      }
+    }
+    return { re: ire, im: iim };
+  }
+
+  function polarUnitarize(Mre, Mim, m) {
+    // Exact SVD/polar unitary factor F = M (M^H M)^{-1/2} for non-Abelian Wilson Loop links!
+    if (m === 1) {
+      const mag = Math.hypot(Mre[0], Mim[0]) || 1.0;
+      return { re: new Float64Array([Mre[0] / mag]), im: new Float64Array([Mim[0] / mag]) };
+    }
+    const Gre = new Float64Array(m * m), Gim = new Float64Array(m * m);
+    for (let i = 0; i < m; i++) {
+      for (let j = i; j < m; j++) {
+        let sr = 0, si = 0;
+        for (let k = 0; k < m; k++) {
+          const ar = Mre[k * m + i], ai = Mim[k * m + i];
+          const br = Mre[k * m + j], bi = Mim[k * m + j];
+          sr += ar * br + ai * bi;
+          si += ar * bi - ai * br;
+        }
+        Gre[i * m + j] = sr; Gim[i * m + j] = si;
+        Gre[j * m + i] = sr; Gim[j * m + i] = -si;
+      }
+    }
+    const eig = solveHermitian(Gre, Gim, m);
+    const invS = new Float64Array(m);
+    for (let k = 0; k < m; k++) invS[k] = eig.evals[k] > 1e-14 ? 1.0 / Math.sqrt(eig.evals[k]) : 0.0;
+    const Xre = new Float64Array(m * m), Xim = new Float64Array(m * m);
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < m; j++) {
+        let sr = 0, si = 0;
+        for (let k = 0; k < m; k++) {
+          const w = invS[k];
+          const uir = eig.vre[i * m + k], uii = eig.vim[i * m + k];
+          const ujr = eig.vre[j * m + k], uji = eig.vim[j * m + k];
+          sr += w * (uir * ujr + uii * uji);
+          si += w * (uii * ujr - uir * uji);
+        }
+        Xre[i * m + j] = sr; Xim[i * m + j] = si;
+      }
+    }
+    return complexMatMul(Mre, Mim, Xre, Xim, m);
+  }
+
+  function solveUnitaryPhases(Wre, Wim, m) {
+    // Exact eigenvalues exp(i 2*pi*x_a) of an m x m unitary Wilson loop matrix W via commuting Hermitian parts!
+    const normPhase = (re, im) => {
+      let x = Math.atan2(im, re) / (2 * Math.PI);
+      x = x - Math.floor(x);
+      return x >= 1 - 1e-12 ? 0 : x;
+    };
+    if (m === 1) return [normPhase(Wre[0], Wim[0])];
+    const Hr = new Float64Array(m * m), Hi = new Float64Array(m * m);
+    const Sr = new Float64Array(m * m), Si = new Float64Array(m * m);
+    for (let i = 0; i < m; i++) {
+      for (let j = 0; j < m; j++) {
+        const w1r = Wre[i * m + j], w1i = Wim[i * m + j];
+        const w2r = Wre[j * m + i], w2i = -Wim[j * m + i];
+        // H_R = 0.5*(W + W^H), H_I = (1/2i)*(W - W^H)
+        Hr[i * m + j] = 0.5 * (w1r + w2r);
+        Hi[i * m + j] = 0.5 * (w1i + w2i);
+        Sr[i * m + j] = 0.5 * (w1i - w2i);
+        Si[i * m + j] = -0.5 * (w1r - w2r);
+      }
+    }
+    const cP = Math.cos(0.4137), sP = Math.sin(0.4137);
+    const Are = new Float64Array(m * m), Aim = new Float64Array(m * m);
+    const Bre = new Float64Array(m * m), Bim = new Float64Array(m * m);
+    for (let k = 0; k < m * m; k++) {
+      Are[k] = cP * Hr[k] + sP * Sr[k]; Aim[k] = cP * Hi[k] + sP * Si[k];
+      Bre[k] = -sP * Hr[k] + cP * Sr[k]; Bim[k] = -sP * Hi[k] + cP * Si[k];
+    }
+    const eigA = solveHermitian(Are, Aim, m);
+    const phases = [];
+    let i0 = 0;
+    while (i0 < m) {
+      let i1 = i0 + 1;
+      while (i1 < m && Math.abs(eigA.evals[i1] - eigA.evals[i0]) < 1e-5) i1++;
+      const d = i1 - i0;
+      if (d === 1) {
+        // Compute <v | W | v>
+        let wr = 0, wi = 0;
+        for (let r = 0; r < m; r++) {
+          const ur = eigA.vre[r * m + i0], ui = eigA.vim[r * m + i0];
+          let tr = 0, ti = 0;
+          for (let c = 0; c < m; c++) {
+            const vr = eigA.vre[c * m + i0], vi = eigA.vim[c * m + i0];
+            tr += Wre[r * m + c] * vr - Wim[r * m + c] * vi;
+            ti += Wre[r * m + c] * vi + Wim[r * m + c] * vr;
+          }
+          wr += ur * tr + ui * ti;
+          wi += ur * ti - ui * tr;
+        }
+        phases.push(normPhase(wr, wi));
+      } else {
+        // Resolve degenerate cluster using orthogonal Hermitian operator B = -sin(phi) H_R + cos(phi) H_I!
+        const subR = new Float64Array(d * d), subI = new Float64Array(d * d);
+        for (let a = 0; a < d; a++) {
+          const ca = i0 + a;
+          for (let b = 0; b < d; b++) {
+            const cb = i0 + b;
+            let sr = 0, si = 0;
+            for (let r = 0; r < m; r++) {
+              const ur = eigA.vre[r * m + ca], ui = eigA.vim[r * m + ca];
+              let tr = 0, ti = 0;
+              for (let c = 0; c < m; c++) {
+                const vr = eigA.vre[c * m + cb], vi = eigA.vim[c * m + cb];
+                tr += Bre[r * m + c] * vr - Bim[r * m + c] * vi;
+                ti += Bre[r * m + c] * vi + Bim[r * m + c] * vr;
+              }
+              sr += ur * tr + ui * ti;
+              si += ur * ti - ui * tr;
+            }
+            subR[a * d + b] = sr; subI[a * d + b] = si;
+          }
+        }
+        const eigB = solveHermitian(subR, subI, d);
+        for (let k = 0; k < d; k++) {
+          const aVal = eigA.evals[i0 + k];
+          const bVal = eigB.evals[k];
+          // Recover (Re lambda, Im lambda) = (cP*aVal - sP*bVal, sP*aVal + cP*bVal)
+          phases.push(normPhase(cP * aVal - sP * bVal, sP * aVal + cP * bVal));
+        }
+      }
+      i0 = i1;
+    }
+    phases.sort((a, b) => a - b);
+    return phases;
+  }
+
+  // Exact O(nnz*N + N^3) Velocity, Spin-Current & Orbital-Current Transformation into Eigenbasis!
+  // Exploits: (1) Sparse non-zero dHx/dHy, (2) Spin-block decoupling, (3) Exact zero-extra-matmul identity
+  // <n|0.5*{vx, Lz}|m> = 0.5*[(Lz V)_n^H (tx)_m + (tx)_n^H (Lz V)_m], and (4) Non-orthogonal Graf-Vogl -0.5*(En+Em)*dS!
   function computeEigenVelocities(compiled, sol, opts = {}) {
     const N = compiled.N;
     const nOrb = compiled.nOrb;
     const wantSpinCurr = opts.wantSpinCurr !== false && compiled.spinful;
+    const wantOrbCurr = Boolean(opts.wantOrbCurr) && compiled.hasLz;
     const { vre, vim, dHxRe, dHxIm, dHyRe, dHyIm, dSxRe, dSxIm, dSyRe, dSyIm, evals } = sol;
     const vxRe = new Float64Array(N * N), vxIm = new Float64Array(N * N);
     const vyRe = new Float64Array(N * N), vyIm = new Float64Array(N * N);
     const jxRe = wantSpinCurr ? new Float64Array(N * N) : null;
     const jxIm = wantSpinCurr ? new Float64Array(N * N) : null;
+    const oxRe = wantOrbCurr ? new Float64Array(N * N) : null;
+    const oxIm = wantOrbCurr ? new Float64Array(N * N) : null;
+
+    // Precompute sparse L_z * V in O(nnz(Lz) * N) (practically free!)
+    let lvRe = null, lvIm = null;
+    if (wantOrbCurr) {
+      lvRe = new Float64Array(N * N);
+      lvIm = new Float64Array(N * N);
+      const pairs = compiled.lzPairs;
+      for (let p = 0; p < pairs.length; p++) {
+        const { a, b, im } = pairs[p];
+        const aN = a * N, bN = b * N;
+        for (let m = 0; m < N; m++) {
+          // (i * im) * (vr + i vi) = (-im * vi) + i * (im * vr)
+          lvRe[aN + m] += -im * vim[bN + m];
+          lvIm[aN + m] += im * vre[bN + m];
+        }
+      }
+    }
 
     // Collect sparse non-zero entries of dHx / dHy once (typically 90-96% zeros on supercells!)
     const nzI = [], nzJ = [], nzXr = [], nzXi = [], nzYr = [], nzYi = [];
@@ -2052,7 +2347,7 @@
 
     // Exact spin-decoupled fast path (degenerate / decoupled, orthogonal):
     // Each band is pure spin-up (+1) or pure spin-down (-1), cross-spin matrix elements are 0,
-    // and <n| 0.5*{v_x, sigma_z} |m> = s_n * <n| v_x |m> IDENTICALLY!
+    // <n| 0.5*{v_x, sigma_z} |m> = s_n * <n| v_x |m>, and <n| 0.5*{v_x, L_z} |m> is block-diagonal in spin!
     const sbMode = compiled.spinBlockMode;
     if (!compiled.hasOverlap && (sbMode === "degenerate" || sbMode === "decoupled")) {
       const bandSpin = new Int8Array(N);
@@ -2089,7 +2384,7 @@
         const nN = n * N;
         for (let m = 0; m < N; m++) {
           if (bandSpin[m] !== sn) continue;
-          let xr = 0, xi = 0, yr = 0, yi = 0;
+          let xr = 0, xi = 0, yr = 0, yi = 0, or = 0, oi = 0;
           for (let i = i0; i < i1; i++) {
             const vr = vre[i * N + n], vi = vim[i * N + n];
             const bxr = txRe[i * N + m], bxi = txIm[i * N + m];
@@ -2098,6 +2393,14 @@
             xi += vr * bxi - vi * bxr;
             yr += vr * byr + vi * byi;
             yi += vr * byi - vi * byr;
+            if (oxRe) {
+              const lnr = lvRe[i * N + n], lni = lvIm[i * N + n];
+              const lmr = lvRe[i * N + m], lmi = lvIm[i * N + m];
+              const axr = txRe[i * N + n], axi = txIm[i * N + n];
+              // 0.5 * [ (Lz v_n)^H (tx_m) + (tx_n)^H (Lz v_m) ]
+              or += 0.5 * ((lnr * bxr + lni * bxi) + (axr * lmr + axi * lmi));
+              oi += 0.5 * ((lnr * bxi - lni * bxr) + (axr * lmi - axi * lmr));
+            }
           }
           vxRe[nN + m] = xr; vxIm[nN + m] = xi;
           vyRe[nN + m] = yr; vyIm[nN + m] = yi;
@@ -2105,13 +2408,16 @@
             jxRe[nN + m] = sn * xr;
             jxIm[nN + m] = sn * xi;
           }
+          if (oxRe) {
+            oxRe[nN + m] = or;
+            oxIm[nN + m] = oi;
+          }
         }
       }
-      return { vxRe, vxIm, vyRe, vyIm, jxRe, jxIm };
+      return { vxRe, vxIm, vyRe, vyIm, jxRe, jxIm, oxRe, oxIm };
     }
 
     // General path (spinless OR fully spin-coupled Rashba/3D SOC/Mx/My OR non-orthogonal DFTB):
-    // Sparse tmpX = dHx * V, tmpY = dHy * V, and precomputed tsX = dHx * (sigma_z * V) in O(nnz * N)!
     const txRe = new Float64Array(N * N), txIm = new Float64Array(N * N);
     const tyRe = new Float64Array(N * N), tyIm = new Float64Array(N * N);
     const tsxRe = wantSpinCurr ? new Float64Array(N * N) : null;
@@ -2161,7 +2467,7 @@
       const nN = n * N;
       const En = evals ? evals[n] : 0;
       for (let m = 0; m < N; m++) {
-        let xr = 0, xi = 0, yr = 0, yi = 0, jr = 0, ji = 0;
+        let xr = 0, xi = 0, yr = 0, yi = 0, jr = 0, ji = 0, or = 0, oi = 0;
         let dsxr = 0, dsxi = 0, dsyr = 0, dsyi = 0;
         for (let i = 0; i < N; i++) {
           const vr = vre[i * N + n], vi = vim[i * N + n];
@@ -2178,6 +2484,13 @@
             jr += 0.5 * (si * tx0r + (vr * sxmR + vi * sxmI));
             ji += 0.5 * (si * tx0i + (vr * sxmI - vi * sxmR));
           }
+          if (oxRe) {
+            const lnr = lvRe[i * N + n], lni = lvIm[i * N + n];
+            const lmr = lvRe[i * N + m], lmi = lvIm[i * N + m];
+            const axr = txRe[i * N + n], axi = txIm[i * N + n];
+            or += 0.5 * ((lnr * bxr + lni * bxi) + (axr * lmr + axi * lmi));
+            oi += 0.5 * ((lnr * bxi - lni * bxr) + (axr * lmi - axi * lmr));
+          }
           if (sxRe) {
             const axr = sxRe[i * N + m], axi = sxIm[i * N + m];
             const ayr = syRe[i * N + m], ayi = syIm[i * N + m];
@@ -2193,9 +2506,10 @@
         vxRe[nN + m] = xr; vxIm[nN + m] = xi;
         vyRe[nN + m] = yr; vyIm[nN + m] = yi;
         if (jxRe) { jxRe[nN + m] = jr; jxIm[nN + m] = ji; }
+        if (oxRe) { oxRe[nN + m] = or; oxIm[nN + m] = oi; }
       }
     }
-    return { vxRe, vxIm, vyRe, vyIm, jxRe, jxIm };
+    return { vxRe, vxIm, vyRe, vyIm, jxRe, jxIm, oxRe, oxIm };
   }
 
   // Exact Periodic Fractional-BZ Bilinear Interpolation (kx, ky) -> (fx, fy) mod 1
@@ -2220,22 +2534,27 @@
     return (1 - tx) * ((1 - ty) * v00 + ty * v01) + tx * ((1 - ty) * v10 + ty * v11);
   }
 
-  function computeKuboBerryAtK(compiled, kx, ky, kz, eta = 0.015) {
+  function computeKuboBerryAtK(compiled, kx, ky, kz, eta = 0.015, nOcc = null) {
     const sol = solveAtK(compiled, kx, ky, kz, true);
     const N = compiled.N;
-    const { vxRe, vxIm, vyRe, vyIm, jxRe, jxIm } = computeEigenVelocities(compiled, sol, { wantSpinCurr: compiled.spinful });
+    const { vxRe, vxIm, vyRe, vyIm, jxRe, jxIm, oxRe, oxIm } = computeEigenVelocities(compiled, sol, {
+      wantSpinCurr: compiled.spinful,
+      wantOrbCurr: compiled.hasLz
+    });
     const omega = new Float64Array(N);
     const spinOmega = compiled.spinful ? new Float64Array(N) : null;
+    const orbOmega = compiled.hasLz ? new Float64Array(N) : null;
     const eta2 = eta * eta;
+    let occTrG = 0;
+    const occLim = nOcc != null ? Math.max(1, Math.min(N - 1, nOcc)) : Math.max(1, Math.min(N - 1, compiled.defaultFilling));
     for (let n = 0; n < N; n++) {
       const En = sol.evals[n];
-      let sum = 0, sSum = 0;
+      let sum = 0, sSum = 0, oSum = 0;
       for (let m = 0; m < N; m++) {
         if (m === n) continue;
         const dE = En - sol.evals[m];
         const denom = dE * dE + eta2;
         if (denom < 1e-12) continue;
-        // Im[ vx_nm * vy_mn ]
         const xr = vxRe[n * N + m], xi = vxIm[n * N + m];
         const yr = vyRe[m * N + n], yi = vyIm[m * N + n];
         sum += -2.0 * (xr * yi + xi * yr) / denom;
@@ -2243,11 +2562,21 @@
           const jr = jxRe[n * N + m], ji = jxIm[n * N + m];
           sSum += -2.0 * (jr * yi + ji * yr) / denom;
         }
+        if (orbOmega) {
+          const or = oxRe[n * N + m], oi = oxIm[n * N + m];
+          oSum += -2.0 * (or * yi + oi * yr) / denom;
+        }
+        // Gauge-invariant non-Abelian Quantum Metric Tr g^occ = sum_{n in occ, m in unocc} (|vx_nm|^2 + |vy_nm|^2)/(dE^2+eta^2)
+        if (n < occLim && m >= occLim) {
+          const yrn = vyRe[n * N + m], yin = vyIm[n * N + m];
+          occTrG += (xr * xr + xi * xi + yrn * yrn + yin * yin) / denom;
+        }
       }
       omega[n] = sum;
       if (spinOmega) spinOmega[n] = sSum;
+      if (orbOmega) orbOmega[n] = oSum;
     }
-    return { evals: sol.evals, omega, spinOmega };
+    return { evals: sol.evals, omega, spinOmega, orbOmega, occTrG };
   }
 
   function computeTopology(spec, opts = {}) {
@@ -2328,16 +2657,21 @@
 
     emit(`Stage 1/3 · BZ Grid & Kubo Berry (0/${nk * nk} k-pts)`, 3, `${matLabel} · ${nk}×${nk} FHS`, true);
 
-    // 1. Solve nk x nk fractional BZ grid for BOTH exact FHS Chern number AND Kubo AHC / Spin Hall!
+    // 1. Solve nk x nk fractional BZ grid for FHS Chern, Wilson Loop / Z2, Kubo AHC, Spin Hall, Orbital Hall, Quantum Metric & BCD!
     const gridVre = new Array(nk * nk);
     const gridVim = new Array(nk * nk);
     const gridOccOm = new Float64Array(nk * nk);
     const gridOccSpOm = compiled.spinful ? new Float64Array(nk * nk) : null;
+    const gridOccOrbOm = compiled.hasLz ? new Float64Array(nk * nk) : null;
+    const gridOccMetric = new Float64Array(nk * nk);
     const allE = new Float64Array(nk * nk * N);
     const allOm = new Float64Array(nk * nk * N);
     const allSpOm = compiled.spinful ? new Float64Array(nk * nk * N) : null;
+    const allOrbOm = compiled.hasLz ? new Float64Array(nk * nk * N) : null;
+    const allVxDiag = new Float64Array(nk * nk * N);
+    const allVyDiag = new Float64Array(nk * nk * N);
     let eMin = Infinity, eMax = -Infinity;
-    let kuboOccSum = 0, valleyPos = 0, valleyNeg = 0;
+    let kuboOccSum = 0, valleyPos = 0, valleyNeg = 0, metricSum = 0;
     const totalGrid = nk * nk;
     const stage1Weight = N >= 28 ? 74 : 48;
 
@@ -2362,14 +2696,17 @@
           if (b + 1 < N && (sol.evals[b + 1] - sol.evals[b]) < 2e-3) bandIsolated[b] = 0;
         }
 
-        const { vxRe, vxIm, vyRe, vyIm, jxRe, jxIm } = computeEigenVelocities(compiled, sol, { wantSpinCurr: compiled.spinful });
+        const { vxRe, vxIm, vyRe, vyIm, jxRe, jxIm, oxRe, oxIm } = computeEigenVelocities(compiled, sol, {
+          wantSpinCurr: compiled.spinful,
+          wantOrbCurr: compiled.hasLz
+        });
         const eta2 = eta * eta;
-        let occOmHere = 0, occSpOmHere = 0;
+        let occOmHere = 0, occSpOmHere = 0, occOrbOmHere = 0, occTrGHere = 0;
         for (let n = 0; n < N; n++) {
           const En = sol.evals[n];
           if (En < eMin) eMin = En;
           if (En > eMax) eMax = En;
-          let sum = 0, sSum = 0;
+          let sum = 0, sSum = 0, oSum = 0;
           for (let m = 0; m < N; m++) {
             if (m === n) continue;
             const dE = En - sol.evals[m];
@@ -2381,27 +2718,43 @@
               const jr = jxRe[n * N + m], ji = jxIm[n * N + m];
               sSum += -2.0 * (jr * yi + ji * yr) / denom;
             }
+            if (allOrbOm) {
+              const or = oxRe[n * N + m], oi = oxIm[n * N + m];
+              oSum += -2.0 * (or * yi + oi * yr) / denom;
+            }
+            if (n < nOcc && m >= nOcc) {
+              const yrn = vyRe[n * N + m], yin = vyIm[n * N + m];
+              occTrGHere += (xr * xr + xi * xi + yrn * yrn + yin * yin) / denom;
+            }
           }
           const slot = gi * N + n;
           allE[slot] = En;
           allOm[slot] = sum;
+          allVxDiag[slot] = vxRe[n * N + n];
+          allVyDiag[slot] = vyRe[n * N + n];
           if (allSpOm) allSpOm[slot] = sSum;
+          if (allOrbOm) allOrbOm[slot] = oSum;
           if (n < nOcc) {
             occOmHere += sum;
             occSpOmHere += sSum;
+            occOrbOmHere += oSum;
           }
         }
         gridOccOm[gi] = occOmHere;
         if (gridOccSpOm) gridOccSpOm[gi] = occSpOmHere;
+        if (gridOccOrbOm) gridOccOrbOm[gi] = occOrbOmHere;
+        gridOccMetric[gi] = occTrGHere;
+        metricSum += occTrGHere;
         kuboOccSum += occOmHere * d2k / (2 * Math.PI);
         if (isInKValley(fx, fy)) valleyPos += occOmHere * d2k / (2 * Math.PI);
         else valleyNeg += occOmHere * d2k / (2 * Math.PI);
 
         if ((gi & 7) === 7 || gi === totalGrid - 1) {
-          emit(`Stage 1/3 · BZ Grid & Kubo Berry (${gi + 1}/${totalGrid} k-pts)`, 3 + ((gi + 1) / totalGrid) * stage1Weight, `${matLabel} · ${nk}×${nk} FHS`, false);
+          emit(`Stage 1/3 · BZ Grid, Berry, OHE & Metric (${gi + 1}/${totalGrid} k-pts)`, 3 + ((gi + 1) / totalGrid) * stage1Weight, `${matLabel} · ${nk}×${nk} FHS`, false);
         }
       }
     }
+    const wannierSpreadOmegaI = metricSum / totalGrid; // Marzari-Vanderbilt gauge-invariant spread (A^2)!
 
     emit(`Stage 2/3 · Fukui–Hatsugai–Suzuki Plaquette Chern & Hall σ_xy`, 3 + stage1Weight + 2, `${matLabel} · ${nOcc} occ bands`, true);
 
@@ -2535,77 +2888,206 @@
       chernPerBand.push(bi.quantized ? bi.chern : null);
     }
 
-    // 2. Intrinsic Anomalous Hall sigma_xy(E_F) [e^2/h] & Spin Hall sigma_xy^s(E_F) [e/4pi]
+    // 1B. Exact Non-Abelian Wilson Loop / Hybrid Wannier Charge Centers (WCC) & Soluyanov-Vanderbilt Z2 Invariant!
+    // Reuses already-solved gridVre/gridVim across the periodic torus (ZERO extra diagonalizations!).
+    let wilson = null;
+    if (isGappedOcc && nOcc <= 16 && nk >= 12) {
+      const nK1 = nk;
+      const k1Grid = new Float64Array(nK1 + 1);
+      const wcc = new Array(nK1 + 1);
+      const gapMid = new Float64Array(nK1 + 1);
+      const buildLinkMat = (ix, iy) => {
+        const g1 = (ix % nk) * nk + (iy % nk);
+        const iy2 = iy + 1;
+        const wrap2 = iy2 >= nk;
+        const g2 = (ix % nk) * nk + (iy2 % nk);
+        const v1r = gridVre[g1], v1i = gridVim[g1];
+        const v2r = gridVre[g2], v2i = gridVim[g2];
+        const Mre = new Float64Array(nOcc * nOcc), Mim = new Float64Array(nOcc * nOcc);
+        for (let r = 0; r < nOcc; r++) {
+          for (let c = 0; c < nOcc; c++) {
+            let sr = 0, si = 0;
+            for (let a = 0; a < N; a++) {
+              const ar = v1r[a * N + r], ai = v1i[a * N + r];
+              let br = v2r[a * N + c], bi = v2i[a * N + c];
+              if (wrap2) {
+                const nr = br * ph2Re[a] - bi * ph2Im[a];
+                const ni = br * ph2Im[a] + bi * ph2Re[a];
+                br = nr; bi = ni;
+              }
+              sr += ar * br + ai * bi;
+              si += ar * bi - ai * br;
+            }
+            Mre[r * nOcc + c] = sr;
+            Mim[r * nOcc + c] = si;
+          }
+        }
+        return polarUnitarize(Mre, Mim, nOcc);
+      };
+
+      for (let ix = 0; ix <= nK1; ix++) {
+        k1Grid[ix] = ix / nK1;
+        if (ix === nK1) {
+          wcc[ix] = wcc[0].slice();
+          gapMid[ix] = gapMid[0];
+          continue;
+        }
+        let W = { re: new Float64Array(nOcc * nOcc), im: new Float64Array(nOcc * nOcc) };
+        for (let d = 0; d < nOcc; d++) W.re[d * nOcc + d] = 1.0;
+        for (let iy = 0; iy < nk; iy++) {
+          const F = buildLinkMat(ix, iy);
+          W = complexMatMul(W.re, W.im, F.re, F.im, nOcc);
+        }
+        const phs = solveUnitaryPhases(W.re, W.im, nOcc);
+        wcc[ix] = phs;
+        // Find midpoint of largest periodic gap on circle [0, 1) (Soluyanov-Vanderbilt PRB 83, 235401)
+        let bestGap = -1, bestMid = 0.5;
+        for (let j = 0; j < nOcc; j++) {
+          const a = phs[j];
+          const b = j + 1 < nOcc ? phs[j + 1] : (phs[0] + 1.0);
+          const g = b - a;
+          if (g > bestGap) {
+            bestGap = g;
+            let md = a + 0.5 * g;
+            if (md >= 1.0) md -= 1.0;
+            bestMid = md;
+          }
+        }
+        gapMid[ix] = bestMid;
+      }
+
+      // Compute exact Z2 invariant on half-BZ k1 in [0, 0.5] (valid for TR-invariant spinful systems with C=0)
+      const halfSteps = Math.floor(nK1 / 2);
+      let crossings = 0;
+      for (let ix = 0; ix < halfSteps; ix++) {
+        const z0 = gapMid[ix], z1 = gapMid[ix + 1];
+        let dz = z1 - z0;
+        if (dz >= 0.5) dz -= 1.0;
+        if (dz < -0.5) dz += 1.0;
+        if (Math.abs(dz) < 1e-9) continue;
+        const lo = dz > 0 ? z0 : z1;
+        const span = Math.abs(dz);
+        const pts = wcc[ix + 1];
+        for (let j = 0; j < pts.length; j++) {
+          let rel = pts[j] - lo;
+          rel = rel - Math.floor(rel);
+          if (rel > 1e-7 && rel < span - 1e-7) crossings++;
+        }
+      }
+      const z2 = (compiled.spinful && Math.abs(Math.round(chernTotal)) === 0) ? (crossings % 2) : null;
+      wilson = {
+        k1Grid: Array.from(k1Grid),
+        wcc,
+        gapMid: Array.from(gapMid),
+        z2,
+        winding: Math.round(chernTotal)
+      };
+    }
+
+    // 2. Intrinsic Anomalous Hall sigma_xy [e^2/h], Spin Hall [e/4pi], Orbital Hall [e/2pi] & Berry Curvature Dipole [A]!
     const nEf = 140;
     const pad = 0.25;
     const efGrid = new Float64Array(nEf);
     const ahc = new Float64Array(nEf);
     const shc = compiled.spinful ? new Float64Array(nEf) : null;
+    const ohc = compiled.hasLz ? new Float64Array(nEf) : null;
+    const bcdX = new Float64Array(nEf);
+    const bcdY = new Float64Array(nEf);
     for (let i = 0; i < nEf; i++) efGrid[i] = (eMin - pad) + ((eMax - eMin + 2 * pad) * i) / (nEf - 1);
 
     const kT = 0.012;
+    const kTBcd = 0.025; // Room-temp Fermi-surface smearing for smooth Berry Curvature Dipole (Sodemann-Fu PRL 2015)
+    const spinDeg = compiled.spinful ? 1.0 : 2.0;
     const factor = d2k / (2 * Math.PI);
+    const bcdFactor = (spinDeg * d2k) / (4 * Math.PI * Math.PI * kTBcd);
     for (let s = 0; s < nk * nk * N; s++) {
-      const E = allE[s], om = allOm[s], som = allSpOm ? allSpOm[s] : 0;
-      if (Math.abs(om) < 1e-9 && Math.abs(som) < 1e-9) continue;
+      const E = allE[s], om = allOm[s], som = allSpOm ? allSpOm[s] : 0, oom = allOrbOm ? allOrbOm[s] : 0;
+      const vxD = allVxDiag[s], vyD = allVyDiag[s];
+      if (Math.abs(om) < 1e-9 && Math.abs(som) < 1e-9 && Math.abs(oom) < 1e-9) continue;
       for (let ie = 0; ie < nEf; ie++) {
-        const x = (E - efGrid[ie]) / kT;
+        const dE = E - efGrid[ie];
+        const x = dE / kT;
         const f = x > 30 ? 0 : (x < -30 ? 1 : 1 / (1 + Math.exp(x)));
         if (f > 1e-7) {
           ahc[ie] -= f * om * factor;
           if (shc) shc[ie] -= f * som * factor;
+          if (ohc) ohc[ie] -= spinDeg * f * oom * factor;
+        }
+        // Berry Curvature Dipole: D_{alpha,z}(E_F) = g_s * int [d^2k/(2pi)^2] (-df/dE) * v_alpha * Omega_z  [Angstrom]
+        const xb = dE / kTBcd;
+        if (Math.abs(xb) < 14 && Math.abs(om) > 1e-9) {
+          const fb = 1 / (1 + Math.exp(xb));
+          const dfdE = fb * (1 - fb) * bcdFactor;
+          bcdX[ie] += dfdE * vxD * om;
+          bcdY[ie] += dfdE * vyD * om;
         }
       }
     }
+    let bcdPeak = 0, ohcPeak = 0;
+    for (let ie = 0; ie < nEf; ie++) {
+      const bm = Math.hypot(bcdX[ie], bcdY[ie]);
+      if (bm > bcdPeak) bcdPeak = bm;
+      if (ohc && Math.abs(ohc[ie]) > ohcPeak) ohcPeak = Math.abs(ohc[ie]);
+    }
 
-    // 3. 2D Cartesian BZ Berry Curvature Heatmap Omega_occ(kx, ky)
-    // For small/medium models (N < 28): direct pixel-exact Kubo evaluation;
-    // For large supercells (N >= 28): exact periodic BZ interpolation from the solved nk x nk torus (<1 ms, crisp 48x48)!
+    // 3. 2D Cartesian BZ Heatmaps: Berry Omega(k), Spin Berry Omega^s(k), Orbital Berry Omega^L(k) & Quantum Metric Tr g(k)!
     const bzPoly = compiled.dim >= 2 ? compute2DBzPolygon(B) : [];
     let kMax = 0.6;
     bzPoly.forEach(([x, y]) => { kMax = Math.max(kMax, Math.hypot(x, y)); });
     kMax *= 1.18;
     const mapOmega = new Float64Array(nMap * nMap);
     const mapSpinOmega = compiled.spinful ? new Float64Array(nMap * nMap) : null;
-    let omAbsMax = 1e-4;
+    const mapOrbOmega = compiled.hasLz ? new Float64Array(nMap * nMap) : null;
+    const mapMetric = new Float64Array(nMap * nMap);
+    let omAbsMax = 1e-4, metricMax = 1e-4;
     if (N >= 28) {
       for (let iy = 0; iy < nMap; iy++) {
         const ky = -kMax + (2 * kMax * iy) / (nMap - 1);
         for (let ix = 0; ix < nMap; ix++) {
           const kx = -kMax + (2 * kMax * ix) / (nMap - 1);
+          const idx = iy * nMap + ix;
           const sOm = samplePeriodicBZGrid(compiled.A, gridOccOm, nk, nk, kx, ky, false);
-          mapOmega[iy * nMap + ix] = sOm;
-          if (mapSpinOmega) mapSpinOmega[iy * nMap + ix] = samplePeriodicBZGrid(compiled.A, gridOccSpOm, nk, nk, kx, ky, false);
+          const sMet = Math.max(0, samplePeriodicBZGrid(compiled.A, gridOccMetric, nk, nk, kx, ky, false));
+          mapOmega[idx] = sOm;
+          mapMetric[idx] = sMet;
+          if (mapSpinOmega) mapSpinOmega[idx] = samplePeriodicBZGrid(compiled.A, gridOccSpOm, nk, nk, kx, ky, false);
+          if (mapOrbOmega) mapOrbOmega[idx] = samplePeriodicBZGrid(compiled.A, gridOccOrbOm, nk, nk, kx, ky, false);
           if (Math.abs(sOm) > omAbsMax) omAbsMax = Math.abs(sOm);
+          if (sMet > metricMax) metricMax = sMet;
         }
       }
     } else {
-      emit(`Stage 3/3 · 2D Berry Heatmap (${nMap}×${nMap}) & 1D Path`, 62, `${matLabel}`, true);
+      emit(`Stage 3/3 · 2D Berry, Orbital & Metric Maps (${nMap}×${nMap})`, 62, `${matLabel}`, true);
       for (let iy = 0; iy < nMap; iy++) {
         const ky = -kMax + (2 * kMax * iy) / (nMap - 1);
         for (let ix = 0; ix < nMap; ix++) {
           const kx = -kMax + (2 * kMax * ix) / (nMap - 1);
-          const kb = computeKuboBerryAtK(compiled, kx, ky, 0, eta);
-          let sOm = 0, sSOm = 0;
+          const kb = computeKuboBerryAtK(compiled, kx, ky, 0, eta, nOcc);
+          let sOm = 0, sSOm = 0, sOOm = 0;
           for (let b = 0; b < nOcc; b++) {
             sOm += kb.omega[b];
             if (kb.spinOmega) sSOm += kb.spinOmega[b];
+            if (kb.orbOmega) sOOm += kb.orbOmega[b];
           }
-          mapOmega[iy * nMap + ix] = sOm;
-          if (mapSpinOmega) mapSpinOmega[iy * nMap + ix] = sSOm;
+          const idx = iy * nMap + ix;
+          mapOmega[idx] = sOm;
+          mapMetric[idx] = kb.occTrG;
+          if (mapSpinOmega) mapSpinOmega[idx] = sSOm;
+          if (mapOrbOmega) mapOrbOmega[idx] = sOOm;
           if (Math.abs(sOm) > omAbsMax) omAbsMax = Math.abs(sOm);
+          if (kb.occTrG > metricMax) metricMax = kb.occTrG;
         }
-        emit(`Stage 3/3 · 2D Berry Heatmap (row ${iy + 1}/${nMap})`, 62 + ((iy + 1) / nMap) * 26, `${matLabel}`, false);
+        emit(`Stage 3/3 · 2D Geometry Maps (row ${iy + 1}/${nMap})`, 62 + ((iy + 1) / nMap) * 26, `${matLabel}`, false);
       }
     }
 
-    // 4. 1D Berry Curvature along high-symmetry kPath (for direct K vs K' inspection!)
+    // 4. 1D Berry & Orbital Berry Curvature along high-symmetry kPath (for direct K vs K' inspection!)
     emit(`Stage 3/3 · 1D Berry Curvature Path`, 90, `${matLabel}`, true);
     const pathPts = kPath.length >= 2 ? kPath : (is120Hex
       ? [{ label: "K'", k: [-1 / 3, -1 / 3, 0] }, { label: "Γ", k: [0, 0, 0] }, { label: "K", k: [1 / 3, 1 / 3, 0] }]
       : [{ label: "K'", k: [-1 / 3, 1 / 3, 0] }, { label: "Γ", k: [0, 0, 0] }, { label: "K", k: [1 / 3, -1 / 3, 0] }]);
     const nSeg = N >= 48 ? 10 : (N >= 24 ? 18 : 32);
-    const pathS = [], pathOmega = [], pathSpinOmega = [], pathTicks = [];
+    const pathS = [], pathOmega = [], pathSpinOmega = [], pathOrbOmega = [], pathTicks = [];
     let cumS = 0;
     for (let seg = 0; seg < pathPts.length - 1; seg++) {
       const p0 = pathPts[seg], p1 = pathPts[seg + 1];
@@ -2619,15 +3101,17 @@
         const ky = kc0[1] + t * (kc1[1] - kc0[1]);
         const kz = kc0[2] + t * (kc1[2] - kc0[2]);
         const sPos = cumS + t * segLen;
-        const kb = computeKuboBerryAtK(compiled, kx, ky, kz, eta);
-        let sOm = 0, sSOm = 0;
+        const kb = computeKuboBerryAtK(compiled, kx, ky, kz, eta, nOcc);
+        let sOm = 0, sSOm = 0, sOOm = 0;
         for (let b = 0; b < nOcc; b++) {
           sOm += kb.omega[b];
           if (kb.spinOmega) sSOm += kb.spinOmega[b];
+          if (kb.orbOmega) sOOm += kb.orbOmega[b];
         }
         pathS.push(sPos);
         pathOmega.push(sOm);
         if (compiled.spinful) pathSpinOmega.push(sSOm);
+        if (compiled.hasLz) pathOrbOmega.push(sOOm);
       }
       cumS += segLen;
       pathTicks.push({ s: cumS, label: p1.label });
@@ -2637,6 +3121,7 @@
     return {
       nOcc, nk, nMap, kMax, bzPoly,
       spinful: compiled.spinful,
+      hasLz: compiled.hasLz,
       matrixDesc: matLabel,
       isGappedOcc,
       minDirectGapOcc: Number.isFinite(minDirectGapOcc) ? Number(minDirectGapOcc.toFixed(4)) : 0,
@@ -2645,13 +3130,24 @@
       chernPerBand: chernPerBand.map(v => v == null ? null : Number(v.toFixed(4))),
       valleyChernPos: Number(valleyPos.toFixed(3)),
       valleyChernNeg: Number(valleyNeg.toFixed(3)),
+      wilson,
+      z2: wilson ? wilson.z2 : null,
+      wannierSpreadOmegaI: Number(wannierSpreadOmegaI.toFixed(3)),
       mapOmega: Array.from(mapOmega),
       mapSpinOmega: mapSpinOmega ? Array.from(mapSpinOmega) : null,
+      mapOrbOmega: mapOrbOmega ? Array.from(mapOrbOmega) : null,
+      mapMetric: Array.from(mapMetric),
       omAbsMax,
+      metricMax,
       efGrid: Array.from(efGrid),
       ahc: Array.from(ahc),
       shc: shc ? Array.from(shc) : null,
-      pathS, pathOmega, pathSpinOmega, pathTicks
+      ohc: ohc ? Array.from(ohc) : null,
+      ohcPeak: Number(ohcPeak.toFixed(3)),
+      bcdX: Array.from(bcdX),
+      bcdY: Array.from(bcdY),
+      bcdPeak: Number(bcdPeak.toFixed(4)),
+      pathS, pathOmega, pathSpinOmega, pathOrbOmega, pathTicks
     };
   }
 
@@ -2718,6 +3214,9 @@
       const Mtot = width * blockN;
       const Hre = new Float64Array(Mtot * Mtot);
       const Him = new Float64Array(Mtot * Mtot);
+      const useOv = compiled.hasOverlap && !idxList;
+      const Sre = useOv ? new Float64Array(Mtot * Mtot) : null;
+      const Sim = useOv ? new Float64Array(Mtot * Mtot) : null;
       const count = idxList ? idxList.length : compiled.M;
       for (let y = 0; y < width; y++) {
         const yOff = y * blockN;
@@ -2743,6 +3242,11 @@
           const col = y2 * blockN + (compiled.tB[i] - rowShift);
           Hre[row * Mtot + col] += hr;
           Him[row * Mtot + col] += hi;
+          if (Sre) {
+            const sr = compiled.sRe[i], si = compiled.sIm[i];
+            Sre[row * Mtot + col] += sr * c - si * s;
+            Sim[row * Mtot + col] += sr * s + si * c;
+          }
         }
         if (y === 0 && Math.abs(vBot) > 1e-9) {
           for (let a = 0; a < blockN; a++) Hre[(yOff + a) * Mtot + (yOff + a)] += vBot;
@@ -2751,7 +3255,7 @@
           for (let a = 0; a < blockN; a++) Hre[(yOff + a) * Mtot + (yOff + a)] += vTop;
         }
       }
-      return solveHermitian(Hre, Him, Mtot);
+      return Sre ? solveGeneralizedHermitian(Hre, Him, Sre, Sim, Mtot, true) : solveHermitian(Hre, Him, Mtot);
     };
 
     const solveAtKPar = (kPar) => {
@@ -2923,6 +3427,236 @@
   }
 
   // ==========================================================================
+  // PHASE 2C (Modern WannierTools Engine): Iterative Sancho-Rubio Surface Green's Function
+  // Computes exact semi-infinite ARPES surface spectral function A_surf(k_par, E) & A_bulk(k_par, E)
+  // via exponential layer-doubling decimation renormalization (2^16 = 65,536 layers in ~12 steps!).
+  // ==========================================================================
+  function computeSurfaceGreen(spec, opts = {}) {
+    const tStart = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    const nowMs = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    const onProgress = typeof opts.onProgress === "function" ? opts.onProgress : null;
+    let lastEmit = 0;
+    const emit = (phaseLabel, pct, detail = "", force = false) => {
+      if (!onProgress) return;
+      const now = nowMs();
+      if (!force && (now - lastEmit) < 120) return;
+      lastEmit = now;
+      const elapsedMs = Math.max(1, now - tStart);
+      const p = Math.max(1, Math.min(99, Math.round(pct)));
+      const etaMs = p >= 5 ? Math.round((elapsedMs / p) * (100 - p)) : null;
+      onProgress({ job: "ribbon", phaseLabel, detail, pct: p, elapsedMs: Math.round(elapsedMs), etaMs });
+    };
+
+    const compiled = compileModel(spec);
+    const N = compiled.N;
+    const nOrb = compiled.nOrb;
+    const sbMode = compiled.spinBlockMode;
+    const isDecoupled = !compiled.hasOverlap && (sbMode === "degenerate" || sbMode === "decoupled") && compiled.upIdx;
+    const effBlockN = isDecoupled ? nOrb : N;
+    const edgeType = opts.edgeType || "zigzag";
+    const surfaceSide = opts.surfaceSide === "bot" ? "bot" : "top";
+    const vSurf = surfaceSide === "bot" ? (Number(opts.vBot) || 0) : (Number(opts.vTop) || 0);
+    const eta = Math.max(0.008, Number(opts.eta) || 0.032);
+    const { rxArr, ryArr } = extractCellRIndices(compiled);
+
+    // Determine principal-layer thickness L_pl = max(|dy|) so hopping connects ONLY adjacent principal layers!
+    let maxDy = 1;
+    for (let i = 0; i < compiled.M; i++) {
+      const dy = edgeType === "armchair" ? Math.abs(rxArr[i] - ryArr[i]) : Math.abs(ryArr[i]);
+      if (dy > maxDy && dy <= 4) maxDy = dy;
+    }
+    const maxPlForSpeed = Math.max(1, Math.floor(32 / Math.max(1, effBlockN)));
+    const Lpl = Math.min(maxDy, maxPlForSpeed);
+    const Mpl = Lpl * effBlockN;
+
+    // Adaptive k_par and Energy grid resolution based on principal-layer block size Mpl
+    const nk = Mpl >= 40 ? 14 : (Mpl >= 28 ? 22 : (Mpl >= 14 ? 36 : 56));
+    const nE = Mpl >= 40 ? 20 : (Mpl >= 28 ? 34 : (Mpl >= 14 ? 52 : 76));
+    const maxDecimIter = Mpl >= 40 ? 10 : 16;
+
+    // Determine bulk energy window cleanly from a quick 8x8 BZ scan
+    let eMin = Infinity, eMax = -Infinity;
+    for (let ix = 0; ix < 8; ix++) {
+      for (let iy = 0; iy < 8; iy++) {
+        const kc = kFracToCart(compiled.B, [(ix + 0.5) / 8, (iy + 0.5) / 8, 0]);
+        const sol = solveAtK(compiled, kc[0], kc[1], kc[2], false, false);
+        if (sol.evals[0] < eMin) eMin = sol.evals[0];
+        if (sol.evals[N - 1] > eMax) eMax = sol.evals[N - 1];
+      }
+    }
+    const span = Math.max(0.6, eMax - eMin);
+    const eLo = opts.eMin != null ? Number(opts.eMin) : (eMin - 0.08 * span);
+    const eHi = opts.eMax != null ? Number(opts.eMax) : (eMax + 0.08 * span);
+    const eGrid = new Float64Array(nE);
+    for (let ie = 0; ie < nE; ie++) eGrid[ie] = eLo + ((eHi - eLo) * ie) / (nE - 1);
+    const kArr = new Float64Array(nk);
+    for (let ik = 0; ik < nk; ik++) kArr[ik] = -Math.PI + (2 * Math.PI * ik) / (nk - 1);
+
+    const buildPrincipalMatrices = (kPar, idxList, blockN, rowShift) => {
+      const m = Lpl * blockN;
+      const H00r = new Float64Array(m * m), H00i = new Float64Array(m * m);
+      const H01r = new Float64Array(m * m), H01i = new Float64Array(m * m);
+      const count = idxList ? idxList.length : compiled.M;
+      for (let p = 0; p < count; p++) {
+        const i = idxList ? idxList[p] : p;
+        const rx = rxArr[i], ry = ryArr[i];
+        const dy = edgeType === "armchair" ? (rx - ry) : ry;
+        const ph = edgeType === "armchair" ? (0.5 * kPar * (rx + ry)) : (kPar * rx);
+        const c = Math.cos(ph), s = Math.sin(ph);
+        const tr = compiled.tRe[i], ti = compiled.tIm[i];
+        const hr = tr * c - ti * s, hi = tr * s + ti * c;
+        const a = compiled.tA[i] - rowShift, b = compiled.tB[i] - rowShift;
+        for (let l1 = 0; l1 < Lpl; l1++) {
+          const l2 = l1 + dy;
+          const row = l1 * blockN + a;
+          if (l2 >= 0 && l2 < Lpl) {
+            const col = l2 * blockN + b;
+            H00r[row * m + col] += hr; H00i[row * m + col] += hi;
+          } else if (l2 >= Lpl && l2 < 2 * Lpl) {
+            const col = (l2 - Lpl) * blockN + b;
+            H01r[row * m + col] += hr; H01i[row * m + col] += hi;
+          }
+        }
+      }
+      // For top surface, semi-infinite crystal extends inward (-dy), so swap H01 -> H01^H!
+      if (surfaceSide === "top") {
+        const trR = new Float64Array(m * m), trI = new Float64Array(m * m);
+        for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) {
+          trR[r * m + c] = H01r[c * m + r];
+          trI[r * m + c] = -H01i[c * m + r];
+        }
+        return { H00r, H00i, H01r: trR, H01i: trI, m };
+      }
+      return { H00r, H00i, H01r, H01i, m };
+    };
+
+    const sanchoRubioAtE = (H00r, H00i, H01r, H01i, m, E) => {
+      const m2 = m * m;
+      const esR = new Float64Array(H00r), esI = new Float64Array(H00i);
+      const ebR = new Float64Array(H00r), ebI = new Float64Array(H00i);
+      if (Math.abs(vSurf) > 1e-9) {
+        const sOff = surfaceSide === "top" ? (Lpl - 1) * (m / Lpl) : 0;
+        const sLen = m / Lpl;
+        for (let i = sOff; i < sOff + sLen; i++) esR[i * m + i] += vSurf;
+      }
+      let aR = new Float64Array(H01r), aI = new Float64Array(H01i);
+      let bR = new Float64Array(m2), bI = new Float64Array(m2);
+      for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) {
+        bR[r * m + c] = H01r[c * m + r];
+        bI[r * m + c] = -H01i[c * m + r];
+      }
+      const zMinusR = new Float64Array(m2), zMinusI = new Float64Array(m2);
+      for (let it = 0; it < maxDecimIter; it++) {
+        for (let k = 0; k < m2; k++) { zMinusR[k] = -ebR[k]; zMinusI[k] = -ebI[k]; }
+        for (let i = 0; i < m; i++) { zMinusR[i * m + i] += E; zMinusI[i * m + i] += eta; }
+        const g = complexMatInv(zMinusR, zMinusI, m);
+        const t1 = complexMatMul(aR, aI, g.re, g.im, m);
+        const t2 = complexMatMul(bR, bI, g.re, g.im, m);
+        const d1 = complexMatMul(t1.re, t1.im, bR, bI, m);
+        const d2 = complexMatMul(t2.re, t2.im, aR, aI, m);
+        const nextA = complexMatMul(t1.re, t1.im, aR, aI, m);
+        const nextB = complexMatMul(t2.re, t2.im, bR, bI, m);
+        let maxNorm = 0;
+        for (let k = 0; k < m2; k++) {
+          esR[k] += d1.re[k]; esI[k] += d1.im[k];
+          ebR[k] += d1.re[k] + d2.re[k]; ebI[k] += d1.im[k] + d2.im[k];
+          const mn = Math.abs(nextA.re[k]) + Math.abs(nextA.im[k]) + Math.abs(nextB.re[k]) + Math.abs(nextB.im[k]);
+          if (mn > maxNorm) maxNorm = mn;
+        }
+        aR = nextA.re; aI = nextA.im;
+        bR = nextB.re; bI = nextB.im;
+        if (maxNorm < 1e-7) break;
+      }
+      // Surface & Bulk Green's functions
+      for (let k = 0; k < m2; k++) { zMinusR[k] = -esR[k]; zMinusI[k] = -esI[k]; }
+      for (let i = 0; i < m; i++) { zMinusR[i * m + i] += E; zMinusI[i * m + i] += eta; }
+      const Gs = complexMatInv(zMinusR, zMinusI, m);
+      for (let k = 0; k < m2; k++) { zMinusR[k] = -ebR[k]; zMinusI[k] = -ebI[k]; }
+      for (let i = 0; i < m; i++) { zMinusR[i * m + i] += E; zMinusI[i * m + i] += eta; }
+      const Gb = complexMatInv(zMinusR, zMinusI, m);
+      let trS = 0, trB = 0;
+      for (let i = 0; i < m; i++) {
+        trS += -Gs.im[i * m + i];
+        trB += -Gb.im[i * m + i];
+      }
+      return [Math.max(0, trS / Math.PI), Math.max(0, trB / Math.PI)];
+    };
+
+    const aSurf = new Float64Array(nE * nk);
+    const aBulk = new Float64Array(nE * nk);
+    let maxA = 1e-4;
+    const matLabel = `Sancho–Rubio ${Mpl}×${Mpl} PL (${Lpl}L) · ${nk}×${nE} ARPES`;
+    emit(`Sancho–Rubio Surface Green's Function (0/${nk} k∥)`, 4, matLabel, true);
+
+    for (let ik = 0; ik < nk; ik++) {
+      const kPar = kArr[ik];
+      if (isDecoupled) {
+        const up = buildPrincipalMatrices(kPar, compiled.upIdx, nOrb, 0);
+        const dn = sbMode === "degenerate" ? null : buildPrincipalMatrices(kPar, compiled.dnIdx, nOrb, nOrb);
+        for (let ie = 0; ie < nE; ie++) {
+          const E = eGrid[ie];
+          const [sU, bU] = sanchoRubioAtE(up.H00r, up.H00i, up.H01r, up.H01i, up.m, E);
+          let sTot = sU, bTot = bU;
+          if (sbMode === "degenerate") { sTot *= 2; bTot *= 2; }
+          else {
+            const [sD, bD] = sanchoRubioAtE(dn.H00r, dn.H00i, dn.H01r, dn.H01i, dn.m, E);
+            sTot += sD; bTot += bD;
+          }
+          aSurf[ie * nk + ik] = sTot;
+          aBulk[ie * nk + ik] = bTot;
+          if (sTot > maxA) maxA = sTot;
+        }
+      } else {
+        const fl = buildPrincipalMatrices(kPar, null, N, 0);
+        for (let ie = 0; ie < nE; ie++) {
+          const [sTot, bTot] = sanchoRubioAtE(fl.H00r, fl.H00i, fl.H01r, fl.H01i, fl.m, eGrid[ie]);
+          aSurf[ie * nk + ik] = sTot;
+          aBulk[ie * nk + ik] = bTot;
+          if (sTot > maxA) maxA = sTot;
+        }
+      }
+      emit(`Sancho–Rubio Surface Green's Function (${ik + 1}/${nk} k∥)`, 4 + ((ik + 1) / nk) * 94, matLabel, false);
+    }
+
+    // Also compute k-integrated Surface LDOS vs Bulk LDOS and find peak surface-contrast k_par slice!
+    const surfLdos = new Float64Array(nE), bulkLdos = new Float64Array(nE);
+    let bestSliceIk = Math.floor(nk / 2), bestEdgeContrast = -1;
+    for (let ik = 0; ik < nk; ik++) {
+      let cScore = 0;
+      for (let ie = 0; ie < nE; ie++) {
+        const sv = aSurf[ie * nk + ik], bv = aBulk[ie * nk + ik];
+        surfLdos[ie] += sv / nk;
+        bulkLdos[ie] += bv / nk;
+        if (bv < maxA * 0.08 && sv > cScore) cScore = sv;
+      }
+      if (cScore > bestEdgeContrast) { bestEdgeContrast = cScore; bestSliceIk = ik; }
+    }
+    const pickIk = opts.pickIk != null ? Math.max(0, Math.min(nk - 1, parseInt(opts.pickIk, 10))) : bestSliceIk;
+    const sliceSurf = Array.from({ length: nE }, (_, ie) => aSurf[ie * nk + pickIk]);
+    const sliceBulk = Array.from({ length: nE }, (_, ie) => aBulk[ie * nk + pickIk]);
+
+    return {
+      mode: "arpes",
+      dim: compiled.dim,
+      edgeType,
+      surfaceSide,
+      nk, nE, Lpl, Mpl, eta,
+      eMin: eLo, eMax: eHi,
+      kArr: Array.from(kArr),
+      eGrid: Array.from(eGrid),
+      aSurf: Array.from(aSurf),
+      aBulk: Array.from(aBulk),
+      maxA,
+      surfLdos: Array.from(surfLdos),
+      bulkLdos: Array.from(bulkLdos),
+      pickIk,
+      pickKPar: kArr[pickIk],
+      sliceSurf,
+      sliceBulk
+    };
+  }
+
+  // ==========================================================================
   // PHASE 3A: Kubo-Greenwood Optical Conductivity & Valley Circular Dichroism
   // Exact 2D Kubo-Greenwood normalized to sigma_0 = e^2/(4*hbar) (Graphene = 1.000)
   // Auto-solves chemical potential E_F when omitted; fast edge-only CD & periodic BZ map on supercells!
@@ -2988,16 +3722,73 @@
 
     const sigXX = new Float64Array(nW);
     const sigYY = new Float64Array(nW);
+    const imSigXX = new Float64Array(nW);
+    const imSigYY = new Float64Array(nW);
     const sigPlus = new Float64Array(nW);
     const sigMinus = new Float64Array(nW);
     const jdos = new Float64Array(nW);
+    const doShift = N <= 24 && compiled.dim >= 2;
+    const shiftYYY = doShift ? new Float64Array(nW) : null;
+    const shiftXXX = doShift ? new Float64Array(nW) : null;
 
     // Exact 2D Kubo-Greenwood normalized to sigma_0 = e^2/(4*hbar) (Graphene plateau = 1.000):
-    // Re sigma_xx(w) / sigma_0 = (g_s * A_BZ / (pi^2 * nx * ny)) * sum_{k, n<m} (f_n - f_m) |v_x|^2 / dE * [gamma / ((dE - w)^2 + gamma^2)]
     const normFac = (spinDeg * bzArea) / (Math.PI * Math.PI * nx * ny);
     const jdosFac = spinDeg / (Math.PI * nx * ny);
+    // Exact 2D sheet shift current prefactor in uA*nm/V^2: (e^2/hbar)*(1 A / V) = 24.34135 uA*nm/V^2!
+    const shiftFac = (24.34135 * spinDeg * bzArea) / (4 * Math.PI * Math.PI * nx * ny);
     const g2 = gamma * gamma;
     const kT = 0.015;
+
+    // Assemble gauge-invariant 2nd derivative w^{ab} = d^2H / (dk_a dk_b) in eigenbasis for exact Sipe-Shkrebtii Shift Current!
+    const computeEigenW2 = (kc, sol) => {
+      const N2 = N * N;
+      const wxxR = new Float64Array(N2), wxxI = new Float64Array(N2);
+      const wyyR = new Float64Array(N2), wyyI = new Float64Array(N2);
+      const { tA, tB, tDx, tDy, tDz, tVx, tVy, tRe, tIm, M } = compiled;
+      for (let i = 0; i < M; i++) {
+        const idx = tA[i] * N + tB[i];
+        const ph = kc[0] * tDx[i] + kc[1] * tDy[i] + kc[2] * tDz[i];
+        const c = Math.cos(ph), s = Math.sin(ph);
+        const hr = tRe[i] * c - tIm[i] * s, hi = tRe[i] * s + tIm[i] * c;
+        const vxx = -(tVx[i] * tVx[i]), vyy = -(tVy[i] * tVy[i]);
+        wxxR[idx] += hr * vxx; wxxI[idx] += hi * vxx;
+        wyyR[idx] += hr * vyy; wyyI[idx] += hi * vyy;
+      }
+      const { vre, vim } = sol;
+      const txR = new Float64Array(N2), txI = new Float64Array(N2);
+      const tyR = new Float64Array(N2), tyI = new Float64Array(N2);
+      for (let i = 0; i < N; i++) {
+        const iN = i * N;
+        for (let j = 0; j < N; j++) {
+          const xr = wxxR[iN + j], xi = wxxI[iN + j], yr = wyyR[iN + j], yi = wyyI[iN + j];
+          if (Math.abs(xr) < 1e-14 && Math.abs(xi) < 1e-14 && Math.abs(yr) < 1e-14 && Math.abs(yi) < 1e-14) continue;
+          const jN = j * N;
+          for (let m = 0; m < N; m++) {
+            const vr = vre[jN + m], vi = vim[jN + m];
+            txR[iN + m] += xr * vr - xi * vi; txI[iN + m] += xr * vi + xi * vr;
+            tyR[iN + m] += yr * vr - yi * vi; tyI[iN + m] += yr * vi + yi * vr;
+          }
+        }
+      }
+      const exR = new Float64Array(N2), exI = new Float64Array(N2);
+      const eyR = new Float64Array(N2), eyI = new Float64Array(N2);
+      for (let n = 0; n < N; n++) {
+        const nN = n * N;
+        for (let m = 0; m < N; m++) {
+          let sxr = 0, sxi = 0, syr = 0, syi = 0;
+          for (let i = 0; i < N; i++) {
+            const ur = vre[i * N + n], ui = vim[i * N + n];
+            sxr += ur * txR[i * N + m] + ui * txI[i * N + m];
+            sxi += ur * txI[i * N + m] - ui * txR[i * N + m];
+            syr += ur * tyR[i * N + m] + ui * tyI[i * N + m];
+            syi += ur * tyI[i * N + m] - ui * tyR[i * N + m];
+          }
+          exR[nN + m] = sxr; exI[nN + m] = sxi;
+          eyR[nN + m] = syr; eyI[nN + m] = syi;
+        }
+      }
+      return { wxxR: exR, wxxI: exI, wyyR: eyR, wyyI: eyI };
+    };
 
     // Fast edge-only circular dichroism eta(k) from a solved state (computes ONLY edge band pairs -> O(edge*nnz)!)
     const vIdx = Math.max(0, nOcc - 1);
@@ -3078,6 +3869,7 @@
         const sol = solveAtK(compiled, kc[0], kc[1], kc[2], true);
         const vel = computeEigenVelocities(compiled, sol, { wantSpinCurr: false });
         const { vxRe, vxIm, vyRe, vyIm } = vel;
+        const w2 = doShift ? computeEigenW2(kc, sol) : null;
         const gi = ix * ny + iy;
         gridCd[gi] = evalCdFromSol(sol, vel);
 
@@ -3106,14 +3898,53 @@
             const pref = normFac * df / dE;
             const jpref = jdosFac * df;
 
+            // Exact gauge-invariant Sipe-Shkrebtii / WannierBerri Shift Current integrand Im[r^a_{mn} * r^a_{nm;a}]!
+            let sIntX = 0, sIntY = 0;
+            if (doShift && w2) {
+              const evalShiftDiag = (vR, vI, wR, wI) => {
+                // w_nm = En - Em = -dE, w_mn = +dE
+                const vnmR = vR[n * N + m], vnmI = vI[n * N + m];
+                const vmnR = vR[m * N + n], vmnI = vI[m * N + n];
+                const del = vR[n * N + n] - vR[m * N + m];
+                const invNm = -1.0 / dE;
+                let brR = 2.0 * vnmR * del * invNm - wR[n * N + m];
+                let brI = 2.0 * vnmI * del * invNm - wI[n * N + m];
+                const reg2 = 1e-4;
+                for (let l = 0; l < N; l++) {
+                  if (l === n || l === m) continue;
+                  const El = sol.evals[l];
+                  const dlm = El - Em, dnl = En - El;
+                  const fac = (dlm / (dlm * dlm + reg2)) - (dnl / (dnl * dnl + reg2));
+                  const pR = vR[n * N + l] * vR[l * N + m] - vI[n * N + l] * vI[l * N + m];
+                  const pI = vR[n * N + l] * vI[l * N + m] + vI[n * N + l] * vR[l * N + m];
+                  brR += pR * fac;
+                  brI += pI * fac;
+                }
+                // r_{mn} = v_{mn}/(i*dE), r_{nm;a} = (i/(-dE))*bracket => r_{mn} * r_{nm;a} = -(v_{mn} * bracket) / dE^2
+                // Im[r_{mn} * r_{nm;a}] = -(vmnR*brI + vmnI*brR) / dE^2
+                return -(vmnR * brI + vmnI * brR) / (dE * dE);
+              };
+              sIntX = -shiftFac * df * evalShiftDiag(vxRe, vxIm, w2.wxxR, w2.wxxI);
+              sIntY = -shiftFac * df * evalShiftDiag(vyRe, vyIm, w2.wyyR, w2.wyyI);
+            }
+
             for (let iw = 0; iw < nW; iw++) {
-              const diff = dE - wGrid[iw];
-              const lor = gamma / (diff * diff + g2);
+              const w = wGrid[iw];
+              const dm = w - dE, dp = w + dE;
+              const denM = dm * dm + g2, denP = dp * dp + g2;
+              const lor = gamma / denM;
+              const imK = (dm / denM) + (dp / denP);
               sigXX[iw] += pref * mxx * lor;
               sigYY[iw] += pref * myy * lor;
+              imSigXX[iw] += pref * mxx * imK;
+              imSigYY[iw] += pref * myy * imK;
               sigPlus[iw] += pref * mp * lor;
               sigMinus[iw] += pref * mm * lor;
               jdos[iw] += jpref * lor;
+              if (doShift) {
+                shiftXXX[iw] += sIntX * lor;
+                shiftYYY[iw] += sIntY * lor;
+              }
             }
           }
         }
@@ -3163,19 +3994,34 @@
     const etaK = cdEvalAtK(kcK[0], kcK[1]);
     const etaKp = cdEvalAtK(kcKp[0], kcKp[1]);
 
-    // Find optical absorption onset & peak
-    let peakSig = 0, peakW = 0;
+    // Find optical absorption onset, peak conductivity, 2D absorbance (%) & peak shift current
+    let peakSig = 0, peakW = 0, peakShift = 0;
+    const absXX = new Float64Array(nW), absYY = new Float64Array(nW);
+    const PI_ALPHA_PCT = 2.292531; // pi * alpha * 100% (Graphene = 2.293% absorbance!)
     for (let i = 0; i < nW; i++) {
       if (sigXX[i] > peakSig) { peakSig = sigXX[i]; peakW = wGrid[i]; }
+      absXX[i] = sigXX[i] * PI_ALPHA_PCT;
+      absYY[i] = sigYY[i] * PI_ALPHA_PCT;
+      if (doShift) {
+        const sAbs = Math.max(Math.abs(shiftYYY[i]), Math.abs(shiftXXX[i]));
+        if (sAbs > peakShift) peakShift = sAbs;
+      }
     }
 
     return {
       wGrid: Array.from(wGrid),
       sigXX: Array.from(sigXX),
       sigYY: Array.from(sigYY),
+      imSigXX: Array.from(imSigXX),
+      imSigYY: Array.from(imSigYY),
+      absXX: Array.from(absXX),
+      absYY: Array.from(absYY),
       sigPlus: Array.from(sigPlus),
       sigMinus: Array.from(sigMinus),
       jdos: Array.from(jdos),
+      shiftYYY: shiftYYY ? Array.from(shiftYYY) : null,
+      shiftXXX: shiftXXX ? Array.from(shiftXXX) : null,
+      peakShift: Number(peakShift.toFixed(2)),
       cdMap: Array.from(cdMap),
       nMap, kMax, bzPoly,
       matrixDesc: matLabel,
@@ -3183,6 +4029,7 @@
       etaKp: Number(etaKp.toFixed(4)),
       peakSig: Number(peakSig.toFixed(3)),
       peakW: Number(peakW.toFixed(3)),
+      peakAbsPct: Number((peakSig * PI_ALPHA_PCT).toFixed(2)),
       nk, gamma, eFermi: Number(eFermi.toFixed(4))
     };
   }
@@ -4139,8 +4986,9 @@
     solveHermitian, solveHermitianValuesOnly, solveGeneralizedHermitian, getAtomicLSBlocks,
     classifySpinBlocks, compileModel, assembleAtK, solveAtK, computeBandObservables,
     computeBandPath, compute2DSurface, compute2DBzPolygon, computeDOS, inspectMatrixAtK,
-    complexDet, computeEigenVelocities, computeKuboBerryAtK,
-    computeTopology, computeRibbon, computeOptics,
+    complexDet, complexMatInv, polarUnitarize, solveUnitaryPhases,
+    computeEigenVelocities, computeKuboBerryAtK,
+    computeTopology, computeRibbon, computeSurfaceGreen, computeOptics,
     analyzeRealSpaceHR, symmetrizeWannierHoppings, computeValidationScorecard,
     evalBandEnergiesAtFracKs, runParameterFit
   };

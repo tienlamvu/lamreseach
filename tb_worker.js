@@ -5,7 +5,7 @@
 // Optical Conductivity / Circular Dichroism, and DFT-to-TB Parameter Fitting.
 // ============================================================================
 
-importScripts("tb_physics_core.js?v=442", "tb_models.js?v=441");
+importScripts("tb_physics_core.js?v=443", "tb_models.js?v=441");
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};
@@ -33,6 +33,9 @@ self.onmessage = function (ev) {
     } else if (type === "solve_ribbon") {
       const emitAux = (progress) => self.postMessage({ id, type: "aux_progress", progress });
       result = self.TB_PHYSICS.computeRibbon(spec, Object.assign({}, ribbonOpts || {}, { onProgress: emitAux }));
+    } else if (type === "solve_surface_green") {
+      const emitAux = (progress) => self.postMessage({ id, type: "aux_progress", progress });
+      result = self.TB_PHYSICS.computeSurfaceGreen(spec, Object.assign({}, ribbonOpts || {}, { onProgress: emitAux }));
     } else if (type === "solve_optics") {
       const emitAux = (progress) => self.postMessage({ id, type: "aux_progress", progress });
       result = self.TB_PHYSICS.computeOptics(spec, Object.assign({}, opticsOpts || {}, { onProgress: emitAux }));
