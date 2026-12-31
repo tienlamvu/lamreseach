@@ -1,0 +1,1169 @@
+/* ============================================================================
+   Tight-Binding Suite — CastAn / VaspAn-Unified Workbench Styles (v404)
+   Reuses the exact site-wide .castep-* and .vaspan-* / .vp-* design system
+   so Tight-Binding looks 100% consistent with CastAn & VaspAn across all devices.
+   ============================================================================ */
+
+#tab-tight-binding {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  min-width: 0;
+  box-sizing: border-box !important;
+}
+
+/* Warm terracotta-teal TB studio badge matching VASP STUDIO & CASTAN */
+.tb-badge-logo {
+  background: linear-gradient(135deg, #9a3412, #c2410c) !important;
+  color: #ffffff !important;
+}
+
+/* Normal/sentence-case KPI labels matching VaspAn's crisp readability */
+#tab-tight-binding .castep-kpi-label {
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+#tab-tight-binding .castep-kpi-val {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#tab-tight-binding .castep-kpi-sub {
+  font-size: 11.2px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Never clip sidebar sections (Models + Hamiltonian Parameters + Reference Card) */
+#tab-tight-binding .castep-jobs-sidebar {
+  position: static !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  display: flex;
+  flex-direction: column;
+}
+
+#tab-tight-binding .castep-sidebar-head {
+  border-radius: 13px 13px 0 0;
+}
+
+#tab-tight-binding .castep-jobs-sidebar > :last-child {
+  border-radius: 0 0 13px 13px;
+}
+
+/* Sidebar Model Cards & Parameter Dock (mirrors VaspAn .vaspan-run-card) */
+.tb-sb-scroll {
+  padding: 10px 12px;
+  max-height: 245px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tb-sb-group-hdr {
+  font-size: 11px;
+  font-weight: 800;
+  color: #9a3412;
+  padding: 6px 4px 4px;
+}
+
+.tb-sb-section {
+  padding: 11px 13px;
+  border-top: 1px solid var(--border-color, #e4d8c8);
+  background: #ffffff;
+}
+
+.tb-sb-section-subtle {
+  background: var(--bg-subtle, #faf6ef);
+}
+
+.tb-sb-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tb-sb-section-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.tb-dim-pill {
+  font-size: 10.2px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+.tb-preset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.tb-param-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tb-param-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tb-param-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.tb-param-val {
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-weight: 700;
+  color: #9a3412;
+  font-size: 11.3px;
+}
+
+.tb-range {
+  width: 100%;
+  accent-color: var(--primary, #b45309);
+  cursor: pointer;
+  margin: 0;
+}
+
+.tb-inline-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tb-ref-box {
+  background: #fdfbf7;
+  border: 1px solid #e7ded4;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11.3px;
+  line-height: 1.45;
+  color: #475569;
+}
+
+.tb-formula-line {
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-weight: 700;
+  font-size: 11.2px;
+  color: #0f766e;
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+
+.tb-katex-formula {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 5px 7px;
+  margin-bottom: 4px;
+  background: #ffffff;
+  border: 1px solid #e7ded4;
+  border-radius: 6px;
+  color: #0f766e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tb-katex-formula .katex {
+  font-size: 0.96em;
+}
+
+/* Stage Tab Phase Badges inside .castep-stage-tabs-2row */
+.tb-phase-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+.castep-stage-tab.active .tb-phase-tag {
+  background: rgba(180, 83, 9, 0.14);
+  color: #9a3412;
+  border-color: rgba(180, 83, 9, 0.35);
+}
+
+/* Pane Inner Toolbar & Grids (Matches VaspAn .vaspan-plot-grid-*) */
+.tb-pane-body {
+  padding: 10px;
+  background: #ffffff;
+}
+
+.tb-pane-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: #fdfbf7;
+  border-bottom: 1px solid #e7ded3;
+}
+
+.tb-bands-toolbar {
+  gap: 7px 10px;
+}
+
+.tb-ctrl-sel {
+  width: auto !important;
+  height: 30px;
+  padding: 3px 8px !important;
+  font-size: 11.8px !important;
+  font-weight: 600;
+}
+
+.tb-ctrl-chk {
+  margin-left: 2px;
+  font-size: 11.8px !important;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tb-ctrl-kpath-cluster {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.tb-kpath-inp {
+  width: 168px !important;
+  min-width: 136px;
+  height: 30px;
+  padding: 3px 8px !important;
+  font-size: 11.8px !important;
+}
+
+.tb-ctrl-btn {
+  height: 30px;
+  padding: 0 9px !important;
+  font-size: 11.6px !important;
+  white-space: nowrap;
+}
+
+.tb-ctrl-pts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.2px;
+  color: #64748b;
+  font-weight: 700;
+  background: #ffffff;
+  border: 1px solid #e2d8cc;
+  border-radius: 7px;
+  padding: 2px 5px 2px 7px;
+  height: 30px;
+}
+
+.tb-ctrl-pts input {
+  border: none !important;
+  background: transparent !important;
+  padding: 0 2px !important;
+  text-align: center;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.tb-export-seg {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #dcd0be;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+.tb-seg-btn {
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-right: 1px solid #e8dfd2;
+  background: transparent;
+  font-size: 11.2px;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.tb-seg-btn:last-child {
+  border-right: none;
+}
+
+.tb-seg-btn:hover {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* Sleek Single-Line Electronic Metrics Summary Strip */
+.tb-metric-inline-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 12px;
+  background: #f8f4ed;
+  border-bottom: 1px solid #e7ded3;
+  font-size: 11.6px;
+  color: #334155;
+}
+
+.tb-mi-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.tb-mi-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: #7c6956;
+  letter-spacing: 0.01em;
+}
+
+.tb-mi-item strong {
+  color: #0f172a;
+  font-weight: 700;
+  font-size: 11.8px;
+}
+
+.tb-mi-sep {
+  width: 1px;
+  height: 13px;
+  background: #dcd0be;
+  flex-shrink: 0;
+}
+
+.tb-ctrl-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tb-canvas {
+  width: 100%;
+  height: 430px;
+  display: block;
+  border-radius: 4px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.tb-canvas-sm {
+  height: 350px;
+}
+
+.tb-canvas-sq {
+  height: 385px;
+}
+
+.tb-readout-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #fdfbf7;
+  border: 1px solid #e7ded4;
+  font-size: 11.5px;
+  color: #334155;
+}
+
+.tb-mono {
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+}
+
+/* Live H(k) Matrix Inspector Table */
+.tb-matrix-scroll {
+  overflow: auto;
+  max-height: 290px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.tb-matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+}
+
+.tb-matrix-table th,
+.tb-matrix-table td {
+  border: 1px solid #e2e8f0;
+  padding: 4px 6px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tb-matrix-table th {
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 700;
+  text-align: center;
+  position: sticky;
+  top: 0;
+}
+
+.tb-matrix-table td.tb-mat-nz {
+  background: #fff7ed;
+  color: #9a3412;
+  font-weight: 700;
+}
+
+#tab-tight-binding .tb-table-scroll {
+  display: block;
+  overflow: auto !important;
+  max-height: 235px !important;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+/* Library Import Strip inside Header */
+.tb-lib-bar {
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-color, #e4d8c8);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Phase 2 / Phase 3 Preview Cards */
+.tb-phase-preview {
+  margin: 12px;
+  background: linear-gradient(135deg, #fffdf9 0%, #faf6ef 100%);
+  border: 1px dashed #d4c3ad;
+  border-radius: 11px;
+  padding: 26px 20px;
+  text-align: center;
+}
+
+.tb-phase-preview h3 {
+  margin: 0 0 8px;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.tb-phase-preview p {
+  margin: 0 auto 14px;
+  max-width: 620px;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.55;
+}
+
+.tb-phase-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+}
+
+.tb-phase-chip {
+  background: #ffffff;
+  border: 1px solid #e4d8c8;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+/* Compact Slider Row inside Plot Cards — Fixed height in 2-col grids so side-by-side canvases align pixel-perfect */
+.tb-card-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 4px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+  flex-wrap: wrap;
+  box-sizing: border-box;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 {
+  align-items: stretch;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 > .vaspan-plot-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 .vp-card-bar {
+  min-height: 36px;
+  flex-shrink: 0;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 .tb-card-slider-row {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 .tb-card-slider-row > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+#tab-tight-binding .vaspan-plot-grid-2 .tb-readout-strip {
+  margin-top: auto;
+  min-height: 34px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+/* Active Quick k-Point & Preset Chips (Tab 1 H(k) + Tab 2 k-Path Editor) */
+#tab-tight-binding .tb-hk-chip.active,
+#tab-tight-binding .tb-kp-preset-btn.active,
+#tab-tight-binding #tb-kpath-edit-toggle.active {
+  background: #b45309 !important;
+  border-color: #92400e !important;
+  color: #ffffff !important;
+}
+
+/* Interactive k-Path Coordinates Editor Panel (Tab 2) */
+.tb-kpath-editor {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  background: #fffdf9;
+  border: 1px solid #e4d8c8;
+  border-radius: 9px;
+}
+
+.tb-kpath-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.tb-kpath-editor-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.tb-kpath-table {
+  margin: 0;
+  width: 100%;
+}
+
+.tb-kpath-table th,
+.tb-kpath-table td {
+  padding: 4px 6px !important;
+  vertical-align: middle;
+}
+
+.tb-kpath-editor-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+/* Tab 7 DFT-to-TB Parameter Fitting Table & Clean 2-Row Toolbar */
+.tb-fit-param-wrap {
+  margin: 0 12px 12px;
+  max-height: 220px !important;
+  overflow-y: auto !important;
+  overflow-x: auto !important;
+  border: 1px solid #e4d8c8;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.tb-fit-param-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f8fafc;
+}
+
+.tb-fit-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-color, #e4d8c8);
+  background: #fdfbf7;
+}
+
+.tb-fit-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Recognized DFT Crystal Smart Banner */
+.tb-recog-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  background: linear-gradient(135deg, #fffdf8 0%, #f7f2e8 100%);
+  border: 1px solid #d9c5a9;
+  border-left: 4px solid #b45309;
+  border-radius: 9px;
+}
+
+.tb-recog-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tb-recog-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.tb-recog-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e2d5c3;
+  font-size: 10.8px;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.tb-recog-chip-accent {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.tb-recog-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Compact Header Export Menu Popover */
+.tb-export-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.tb-export-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 236px;
+  background: #ffffff;
+  border: 1px solid #dcd0be;
+  border-radius: 9px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+  padding: 5px;
+  z-index: 90;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tb-export-menu.open {
+  display: flex;
+}
+
+.tb-export-item {
+  width: 100%;
+  text-align: left;
+  padding: 6px 9px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tb-export-item:hover {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.tb-export-sec {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #9a7b5c;
+  padding: 5px 9px 2px;
+  margin-top: 3px;
+  border-top: 1px solid #f3ece2;
+}
+
+.tb-export-sec:first-child {
+  margin-top: 0;
+  border-top: none;
+}
+
+/* Neighbor Shell Selector Chips (1NN / 2NN / 3NN) */
+.tb-shell-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tb-shell-btn {
+  padding: 4px 5px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #e2d8cc;
+  border-radius: 6px;
+  background: #fffdf9;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.tb-shell-btn:hover {
+  border-color: #b45309;
+  color: #92400e;
+}
+
+.tb-shell-btn.active {
+  background: #fef3c7;
+  border-color: #b45309;
+  color: #78350f;
+  box-shadow: inset 0 0 0 1px rgba(180, 83, 9, 0.25);
+}
+
+/* Real-Space H(R) Diagnostics & Localization Decay Card */
+.tb-hr-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 12px 12px;
+  align-items: start;
+}
+
+.tb-hr-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.tb-hr-stat {
+  background: #faf7f2;
+  border: 1px solid #ebe3d8;
+  border-radius: 7px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+}
+
+.tb-hr-stat > span:first-child {
+  font-size: 10.2px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.tb-hr-win-box {
+  grid-column: 1 / -1;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 11.2px;
+  color: #78350f;
+  line-height: 1.45;
+}
+
+.tb-hr-decay-list {
+  background: #faf7f2;
+  border: 1px solid #ebe3d8;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.tb-hr-decay-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+
+.tb-hr-decay-row:last-child {
+  margin-bottom: 0;
+}
+
+.tb-hr-decay-track {
+  flex: 1;
+  height: 8px;
+  background: #ede6dc;
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.tb-hr-decay-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b45309, #0f766e);
+  border-radius: 99px;
+}
+
+/* 4-Pillar Scientific Validation Scorecard */
+.tb-val-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  padding: 10px 12px 12px;
+}
+
+.tb-val-pillar {
+  background: #faf7f2;
+  border: 1px solid #e7ded3;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tb-val-phead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed #e2d8cc;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.tb-val-prow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.2px;
+  color: #475569;
+}
+
+.tb-val-prow strong {
+  color: #0f172a;
+  text-align: right;
+}
+
+.tb-val-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 10.2px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tb-val-pass {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.tb-val-warn {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.tb-val-fail {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.tb-val-neutral {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+@media (max-width: 1180px) {
+  .tb-val-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tb-hr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .tb-val-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tb-hr-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Prevent awkward ellipsis on plot card titles inside TB Studio */
+#tab-tight-binding .vp-card-title {
+  font-size: 12.2px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#tab-tight-binding .castep-studio-header {
+  padding: 12px 16px;
+  margin-bottom: 10px;
+}
+
+#tab-tight-binding .castep-kpi-grid {
+  margin-bottom: 10px;
+}
+
+/* Live DFT-to-TB Optimization Progress Banner & Stop Control */
+.tb-fit-progress-box {
+  margin: 0 12px 10px;
+  padding: 9px 12px;
+  background: linear-gradient(135deg, #fffdf8 0%, #fff7eb 100%);
+  border: 1px solid #f0cba0;
+  border-radius: 9px;
+  box-shadow: 0 2px 6px rgba(180, 83, 9, 0.06);
+}
+
+.tb-fit-prog-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 7px;
+  font-size: 12px;
+}
+
+.tb-fit-prog-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #d97706;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.22);
+  flex-shrink: 0;
+  animation: tbProgPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes tbProgPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.22); opacity: 0.65; }
+}
+
+.tb-fit-prog-phase {
+  color: #7c2d12;
+  font-weight: 700;
+}
+
+.tb-fit-prog-detail {
+  font-size: 11px;
+  font-weight: 600;
+  color: #0f766e;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.tb-fit-prog-time {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.tb-fit-prog-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tb-fit-prog-bar-wrap {
+  flex: 1 1 220px;
+  height: 9px;
+  background: #f3e5d2;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid #e7cfb2;
+}
+
+.tb-fit-prog-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b45309 0%, #d97706 55%, #0f766e 100%);
+  transition: width 160ms ease-out;
+}
+
+.tb-fit-prog-pct {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #92400e;
+  min-width: 34px;
+  text-align: right;
+}
+
+.tb-fit-prog-evals {
+  font-size: 11px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.tb-fit-prog-rmse {
+  font-size: 11.5px;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+#tab-tight-binding .tb-btn-stop {
+  border-color: #fca5a5 !important;
+  color: #b91c1c !important;
+  background: #fff5f5 !important;
+  font-weight: 700 !important;
+  padding: 2px 9px !important;
+  font-size: 11.5px !important;
+}
+
+#tab-tight-binding .tb-btn-stop:hover {
+  background: #fee2e2 !important;
+  border-color: #ef4444 !important;
+}
+
+/* Tight-Binding Studio Fullscreen Mode Enhancements */
+body.studio-fs-tight-binding #tab-tight-binding .castep-jobs-sidebar {
+  position: sticky !important;
+  top: 60px !important;
+  max-height: calc(100vh - 72px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
+body.studio-fs-tight-binding #tab-tight-binding .tb-recog-banner {
+  padding: 6px 11px;
+  margin-bottom: 8px;
+}
+
+body.studio-fs-tight-binding #tab-tight-binding .tb-canvas {
+  height: clamp(460px, calc(100vh - 280px), 780px);
+}
+
+body.studio-fs-tight-binding #tab-tight-binding .tb-canvas-sm,
+body.studio-fs-tight-binding #tab-tight-binding .tb-canvas-sq {
+  height: clamp(380px, calc(100vh - 335px), 620px);
+}
+
+body.studio-fs-tight-binding #tab-tight-binding .tb-sb-scroll {
+  max-height: clamp(180px, 28vh, 300px);
+}
+
+/* Responsive Breakpoints (matching CastAn / VaspAn mobile parity) */
+@media (max-width: 1080px) {
+  #tab-tight-binding .castep-studio-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #tab-tight-binding .castep-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #tab-tight-binding .castep-stage-tabs.castep-stage-tabs-2row .castep-stage-tabs-row {
+    flex-wrap: wrap !important;
+  }
+  #tab-tight-binding .castep-stage-tabs.castep-stage-tabs-2row .castep-stage-tabs-row .castep-stage-tab {
+    flex: 1 1 45% !important;
+  }
+}
+
+@media (max-width: 768px) {
+  #tab-tight-binding .castep-kpi-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .tb-inline-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tb-canvas {
+    height: 310px;
+  }
+  .tb-canvas-sm,
+  .tb-canvas-sq {
+    height: 290px;
+  }
+  #tab-tight-binding .vp-card-bar {
+    flex-wrap: wrap;
+  }
+  #tab-tight-binding .vaspan-plot-grid-2 .tb-card-slider-row {
+    height: auto;
+    min-height: 34px;
+    max-height: none;
+    flex-wrap: wrap;
+  }
+}
