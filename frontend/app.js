@@ -1162,11 +1162,12 @@ document.addEventListener("keydown", (ev) => {
 // Esc / Shift+F shortcuts, and automatic high-DPI 3D & plot canvas reflow.
 // ============================================================================
 (function initStudioFullscreenController() {
-  const ALL_STUDIOS = ["castep", "vaspan", "post-data", "xrd", "mae", "extension-pdf"];
+  const ALL_STUDIOS = ["castep", "vaspan", "tight-binding", "post-data", "xrd", "mae", "extension-pdf"];
   const PD_LIKE_STUDIOS = new Set(["post-data", "xrd", "mae"]);
   const STUDIO_TITLES = {
     castep: "CastAn Workbench",
     vaspan: "VaspAn Workbench",
+    "tight-binding": "Tight-Binding Suite",
     "post-data": "Post-Processing Studio",
     xrd: "X-ray Diffraction Simulator",
     mae: "Magnetic Anisotropy Energy Studio",
@@ -1176,6 +1177,7 @@ document.addEventListener("keydown", (ev) => {
   const FS_DEFAULTS = {
     castep: { sidebar: 274, dock: 268, canvasH: null, files: 380 },
     vaspan: { sidebar: 274, dock: 268, canvasH: null, files: null },
+    "tight-binding": { sidebar: 284, dock: 268, canvasH: null, files: null },
     "post-data": { sidebar: 288 },
     xrd: { sidebar: 288 },
     mae: { sidebar: 288 },
@@ -1519,6 +1521,12 @@ document.addEventListener("keydown", (ev) => {
       } else if (target === "mae") {
         try {
           if (typeof renderMaePlotCanvas === "function") renderMaePlotCanvas();
+        } catch (_) {}
+      } else if (target === "tight-binding") {
+        try {
+          if (window.TB_STUDIO && typeof window.TB_STUDIO.redrawActiveCanvases === "function") {
+            window.TB_STUDIO.redrawActiveCanvases();
+          }
         } catch (_) {}
       } else if (target === "extension-pdf") {
         try {

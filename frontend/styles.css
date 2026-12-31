@@ -39506,7 +39506,8 @@ body.studio-fullscreen-mode .studio-fs-chip.is-on {
 
 /* Compact Sticky Single-Row Studio Header in Fullscreen */
 body.studio-fs-castep #tab-castep .castep-studio-header,
-body.studio-fs-vaspan #tab-vaspan .castep-studio-header {
+body.studio-fs-vaspan #tab-vaspan .castep-studio-header,
+body.studio-fs-tight-binding #tab-tight-binding .castep-studio-header {
   position: sticky;
   top: 0;
   z-index: 45;
@@ -39518,36 +39519,43 @@ body.studio-fs-vaspan #tab-vaspan .castep-studio-header {
   box-shadow: 0 4px 14px rgba(43, 31, 23, 0.08) !important;
 }
 body.studio-fs-castep #tab-castep .castep-studio-title-wrap > p,
-body.studio-fs-vaspan #tab-vaspan .castep-studio-title-wrap > p {
+body.studio-fs-vaspan #tab-vaspan .castep-studio-title-wrap > p,
+body.studio-fs-tight-binding #tab-tight-binding .castep-studio-title-wrap > p {
   display: none !important;
 }
 body.studio-fs-castep #tab-castep .castep-studio-title-wrap h2,
-body.studio-fs-vaspan #tab-vaspan .castep-studio-title-wrap h2 {
+body.studio-fs-vaspan #tab-vaspan .castep-studio-title-wrap h2,
+body.studio-fs-tight-binding #tab-tight-binding .castep-studio-title-wrap h2 {
   font-size: 15.5px !important;
   line-height: 1.25 !important;
 }
 body.studio-fs-castep #tab-castep .castep-header-actions,
-body.studio-fs-vaspan #tab-vaspan .castep-header-actions {
+body.studio-fs-vaspan #tab-vaspan .castep-header-actions,
+body.studio-fs-tight-binding #tab-tight-binding .castep-header-actions {
   gap: 6px !important;
   width: 100%;
 }
 body.studio-fs-castep #tab-castep .studio-fs-sep,
-body.studio-fs-vaspan #tab-vaspan .studio-fs-sep {
+body.studio-fs-vaspan #tab-vaspan .studio-fs-sep,
+body.studio-fs-tight-binding #tab-tight-binding .studio-fs-sep {
   margin-left: auto;
 }
 body.studio-fs-castep #tab-castep .castep-action-btn,
-body.studio-fs-vaspan #tab-vaspan .castep-action-btn {
+body.studio-fs-vaspan #tab-vaspan .castep-action-btn,
+body.studio-fs-tight-binding #tab-tight-binding .castep-action-btn {
   padding: 5px 9px !important;
   font-size: 11.6px !important;
 }
 
 /* Default compact KPI bar hidden in Fullscreen (toggleable via 📊 KPI button!) */
 body.studio-fs-castep:not(.studio-fs-show-kpi) #tab-castep .castep-kpi-grid,
-body.studio-fs-vaspan:not(.studio-fs-show-kpi) #tab-vaspan .castep-kpi-grid {
+body.studio-fs-vaspan:not(.studio-fs-show-kpi) #tab-vaspan .castep-kpi-grid,
+body.studio-fs-tight-binding:not(.studio-fs-show-kpi) #tab-tight-binding .castep-kpi-grid {
   display: none !important;
 }
 body.studio-fs-castep.studio-fs-show-kpi #tab-castep .castep-kpi-grid,
-body.studio-fs-vaspan.studio-fs-show-kpi #tab-vaspan .castep-kpi-grid {
+body.studio-fs-vaspan.studio-fs-show-kpi #tab-vaspan .castep-kpi-grid,
+body.studio-fs-tight-binding.studio-fs-show-kpi #tab-tight-binding .castep-kpi-grid {
   margin-bottom: 10px !important;
 }
 
@@ -39570,6 +39578,7 @@ body.studio-resizing-row * {
 
 body.studio-fs-castep #tab-castep .studio-split-handle,
 body.studio-fs-vaspan #tab-vaspan .studio-split-handle,
+body.studio-fs-tight-binding #tab-tight-binding .studio-split-handle,
 body.studio-fs-post-data #tab-post-data .studio-split-handle,
 body.studio-fs-xrd #tab-xrd .studio-split-handle,
 body.studio-fs-mae #tab-mae .studio-split-handle {
@@ -39584,6 +39593,7 @@ body.studio-fs-mae #tab-mae .studio-split-handle {
 }
 body.studio-fs-castep #tab-castep .studio-split-v,
 body.studio-fs-vaspan #tab-vaspan .studio-split-v,
+body.studio-fs-tight-binding #tab-tight-binding .studio-split-v,
 body.studio-fs-post-data #tab-post-data .studio-split-v,
 body.studio-fs-xrd #tab-xrd .studio-split-v,
 body.studio-fs-mae #tab-mae .studio-split-v {
@@ -39649,24 +39659,31 @@ body.studio-fullscreen-mode .studio-split-handle.is-dragging {
 
 /* Split 1: Left Explorer Sidebar <-> Main Stage */
 body.studio-fs-castep #tab-castep .castep-studio-workbench,
-body.studio-fs-vaspan #tab-vaspan .castep-studio-workbench {
-  grid-template-columns: var(--studio-sb-w, 274px) 10px minmax(0, 1fr) !important;
+body.studio-fs-vaspan #tab-vaspan .castep-studio-workbench,
+body.studio-fs-tight-binding #tab-tight-binding .castep-studio-workbench {
+  grid-template-columns: var(--studio-sb-w, 284px) 10px minmax(0, 1fr) !important;
   gap: 0 !important;
 }
 body.studio-fs-castep.studio-fs-no-sidebar #tab-castep .castep-studio-workbench,
-body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .castep-studio-workbench {
+body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .castep-studio-workbench,
+body.studio-fs-tight-binding.studio-fs-no-sidebar #tab-tight-binding .castep-studio-workbench {
   grid-template-columns: minmax(0, 1fr) !important;
 }
 body.studio-fs-castep.studio-fs-no-sidebar #tab-castep .castep-jobs-sidebar,
 body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .castep-jobs-sidebar,
+body.studio-fs-tight-binding.studio-fs-no-sidebar #tab-tight-binding .castep-jobs-sidebar,
 body.studio-fs-castep.studio-fs-no-sidebar #tab-castep .studio-split-handle[data-split="sidebar"],
-body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .studio-split-handle[data-split="sidebar"] {
+body.studio-fs-vaspan.studio-fs-no-sidebar #tab-vaspan .studio-split-handle[data-split="sidebar"],
+body.studio-fs-tight-binding.studio-fs-no-sidebar #tab-tight-binding .studio-split-handle[data-split="sidebar"] {
   display: none !important;
 }
 body.studio-fs-castep #tab-castep .castep-jobs-sidebar,
-body.studio-fs-vaspan #tab-vaspan .castep-jobs-sidebar {
+body.studio-fs-vaspan #tab-vaspan .castep-jobs-sidebar,
+body.studio-fs-tight-binding #tab-tight-binding .castep-jobs-sidebar {
+  position: sticky !important;
   top: 62px !important;
   max-height: calc(100vh - 76px) !important;
+  overflow-y: auto !important;
   min-width: 0 !important;
 }
 

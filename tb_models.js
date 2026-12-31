@@ -1603,7 +1603,19 @@
     const vacuumA = dim === 2 ? Math.max(0, maxGapZ * cLen) : 0;
     const botEl = zArr.length ? zArr[vacEndIdx].el : "";
     const topEl = zArr.length ? zArr[(vacEndIdx - 1 + zArr.length) % zArr.length].el : "";
-    const isJanus = dim === 2 && atoms.length >= 3 && topEl && botEl && topEl !== botEl && slabSpanZ > 1.2;
+    // Detect internal vdW interlayer gap (2.4 - 5.2 A) to distinguish a 2D vdW heterostructure from a single Janus monolayer!
+    let hasInternalVdwGap = false;
+    if (dim === 2 && zArr.length >= 4) {
+      for (let i = 0; i < zArr.length; i++) {
+        const nxt = (i + 1) % zArr.length;
+        if (nxt === vacEndIdx) continue; // skip external vacuum gap
+        let dz = zArr[nxt].fz - zArr[i].fz;
+        if (dz < 0) dz += 1.0;
+        const dzAng = dz * cLen;
+        if (dzAng >= 2.4 && dzAng <= 5.5) { hasInternalVdwGap = true; break; }
+      }
+    }
+    const isJanus = dim === 2 && !hasInternalVdwGap && atoms.length >= 3 && topEl && botEl && topEl !== botEl && slabSpanZ > 1.2;
 
     const isHex = Math.abs(aLen - bLen) / Math.max(aLen, bLen, 1e-6) < 0.08 && (Math.abs(gamDeg - 60) < 6 || Math.abs(gamDeg - 120) < 6);
     const isSquare = Math.abs(aLen - bLen) / Math.max(aLen, bLen, 1e-6) < 0.06 && Math.abs(gamDeg - 90) < 5;
@@ -1723,6 +1735,7 @@
     ];
     if (isJanus && family !== "TMD_HETEROSTRUCTURE") tags.push("Janus / Rashba");
     if (family === "TMD_HETEROSTRUCTURE") tags.push("Type-II vdW Bilayer");
+    else if (hasInternalVdwGap) tags.push("2D vdW Heterostructure");
     if (hasDftSoc) tags.push("SOC Enabled (DFT)");
     else if (hasHeavySOC) tags.push(`SOC λ≈${maxSoc.toFixed(2)} eV`);
     if (hasMagnetic) tags.push("Spin-Polarized");
@@ -1984,7 +1997,7 @@
     }
 
     const totalOrbs = sites.reduce((acc, s) => acc + s.orbitals.length, 0);
-    const rawLabel = (struct.comment || "").trim();
+    const rawLabel = (struct.comment || "").replace(/(_BandStr|_DOS|_GeomOpt|_Energy|_Optics)$/i, "").trim();
     const displayName = !rawLabel ? (recognition.formulaFull || "Custom Crystal")
       : rawLabel.toLowerCase().includes((recognition.formulaFull || "").toLowerCase()) ? rawLabel
       : `${rawLabel} (${recognition.formulaFull})`;

@@ -175,23 +175,31 @@
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
       if ((ch === "_" || ch === "^") && i + 1 < s.length) {
-        flush();
-        const kind = ch === "_" ? "sub" : "sup";
         if (s[i + 1] === "{") {
           const end = s.indexOf("}", i + 2);
           if (end > i + 1) {
-            out.push({ t: kind, v: s.slice(i + 2, end) });
+            flush();
+            out.push({ t: ch === "_" ? "sub" : "sup", v: s.slice(i + 2, end) });
             i = end;
             continue;
           }
         }
-        // Single-char or short identifier subscript/superscript (e.g. E_g, E_F, k_x, S_z, b_1)
-        let j = i + 1;
-        while (j < s.length && /[A-Za-z0-9α-ωΑ-Ω±−*†']/.test(s[j]) && (j - i) <= 3) j++;
-        if (j > i + 1) {
-          out.push({ t: kind, v: s.slice(i + 1, j) });
-          i = j - 1;
-          continue;
+        // Only treat unbraced `_` or `^` as math script when preceded by a single standalone physics symbol
+        // (e.g. E_g, E_F, k_x, S_z, b_1, λ_SO) — NEVER inside filenames like WSe2_Gr_BandStr or WS2_MoSe2!
+        const prev1 = i >= 1 ? s[i - 1] : "";
+        const prev2 = i >= 2 ? s[i - 2] : "";
+        const isMathBase = /[A-Za-zα-ωΑ-ΩΔεγλσΩτν]/.test(prev1) && (!prev2 || /[\s([,\/+\-−=⟨:|]/.test(prev2));
+        if (ch === "^" || isMathBase) {
+          let j = i + 1;
+          while (j < s.length && /[A-Za-z0-9α-ωΑ-Ω±−*†']/.test(s[j]) && (j - i) <= 3) j++;
+          const nextCh = j < s.length ? s[j] : "";
+          const endsClean = !nextCh || /[\s)\],\/+\-−=⟩:;*·]/.test(nextCh);
+          if (j > i + 1 && endsClean) {
+            flush();
+            out.push({ t: ch === "_" ? "sub" : "sup", v: s.slice(i + 1, j) });
+            i = j - 1;
+            continue;
+          }
         }
       }
       buf += ch;

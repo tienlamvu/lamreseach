@@ -153,9 +153,10 @@
     s = s.replace(/(^|[\s:(,])dz2(?=$|[\s),:;↑↓])/g, "$1d<sub>z²</sub>");
     s = s.replace(/(^|[\s:(,])d(xy|yz|zx)(?=$|[\s),:;↑↓])/g, "$1d<sub>$2</sub>");
     s = s.replace(/(^|[\s:(,])p([xyz])(?=$|[\s),:;↑↓])/g, "$1p<sub>$2</sub>");
-    // Standard physics symbols with underscores (e.g. λ_SO, α_R, M_z, ε_s, V_ssσ, E_g, E_F, ΔE_SO, c†_i, n_A, t_ab, Ω_n, σ_xy)
+    // Standard single-letter physics symbols with underscores (e.g. λ_SO, α_R, M_z, ε_s, V_ssσ, E_g, E_F, ΔE_SO, c†_i, t_ab, Ω_n, σ_xy)
+    // Word-boundary guard prevents mangling underscore filenames like WSe2_Gr_BandStr or WS2_MoSe2!
     s = s.replace(/c†_([A-Za-z0-9]+)/g, "c<sup>†</sup><sub>$1</sub>");
-    s = s.replace(/([A-Za-zα-ωΑ-ΩΔεγλσΩτν])_([A-Za-z0-9α-ωΑ-Ω±−]+)/g, "$1<sub>$2</sub>");
+    s = s.replace(/(^|[\s([,\/+\-−=⟨:])([A-Za-zα-ωΑ-ΩΔεγλσΩτν])_([A-Za-z0-9α-ωΑ-Ω±−]{1,3})(?=$|[\s)\],\/+\-−=⟩:;*·])/g, "$1$2<sub>$3</sub>");
     // Superscripts like s*, m*, m_e*, m_h*
     s = s.replace(/\bm<sub>([eh])<\/sub>\*/g, "m<sub>$1</sub><sup>*</sup>");
     s = s.replace(/\bm\*/g, "m<sup>*</sup>");
@@ -212,7 +213,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=439");
+      _worker = new Worker("tb_worker.js?v=440");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -1122,6 +1123,11 @@
               <button type="button" class="tb-export-item" id="tb-btn-import-json">📥 Load Saved Model (.json)</button>
             </div>
           </div>
+          <span class="studio-fs-sep studio-fs-only" aria-hidden="true"></span>
+          <button type="button" id="tight-binding-fs-sb-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip is-on" onclick="StudioFullscreen.toggleSidebar()" title="Show or hide the left Model &amp; Parameters sidebar">◧ Sidebar</button>
+          <button type="button" id="tight-binding-fs-kpi-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip" onclick="StudioFullscreen.toggleKpi()" title="Show or hide the 4 KPI telemetry cards">📊 KPI</button>
+          <button type="button" id="tight-binding-fs-os-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-only studio-fs-chip" onclick="StudioFullscreen.toggleNativeFullscreen()" title="Toggle native monitor fullscreen (F11)">🖥️</button>
+          <button type="button" id="tight-binding-studio-fs-btn" class="btn btn-outline btn-sm castep-action-btn studio-fs-btn" onclick="StudioFullscreen.toggle('tight-binding')" title="Expand Tight-Binding Suite to Full Screen (Shift+F)">⛶ Fullscreen</button>
         </div>
 
         <div id="tb-lib-picker-bar" class="tb-lib-bar" style="display:none;"></div>
@@ -2829,40 +2835,44 @@
     );
 
     stage.innerHTML = `
-      <!-- CastAn / VaspAn Electronic Metric Strip -->
-      <div class="vaspan-metric-strip" id="tb-band-metric-strip"></div>
+      <!-- Sleek Single-Line Electronic Summary Bar -->
+      <div class="tb-metric-inline-bar" id="tb-band-metric-strip"></div>
 
-      <!-- Pane Controls Bar -->
-      <div class="tb-pane-controls">
+      <!-- Unified Clean Band & k-Path Control Toolbar -->
+      <div class="tb-pane-controls tb-bands-toolbar">
         <div class="tb-ctrl-group">
-          <select class="castep-input" id="tb-band-colormode" style="width:auto;font-size:12px;">
+          <select class="castep-input tb-ctrl-sel" id="tb-band-colormode" title="Band coloring mode">
             <option value="standard" ${STATE.bandColorMode === "standard" ? "selected" : ""}>Standard Bands</option>
             <option value="orbital" ${STATE.bandColorMode === "orbital" ? "selected" : ""}>Orbital Fat-Bands</option>
-            <option value="sublattice" ${STATE.bandColorMode === "sublattice" ? "selected" : ""}>Sublattice Fat-Bands</option>
-            <option value="spinZ" ${STATE.bandColorMode === "spinZ" ? "selected" : ""}>Spin Projection ⟨Sz⟩</option>
-            <option value="spinX" ${STATE.bandColorMode === "spinX" ? "selected" : ""}>Spin Projection ⟨Sx⟩</option>
-            <option value="spinY" ${STATE.bandColorMode === "spinY" ? "selected" : ""}>Spin Projection ⟨Sy⟩</option>
+            <option value="sublattice" ${STATE.bandColorMode === "sublattice" ? "selected" : ""}>Layer / Sublattice</option>
+            <option value="spinZ" ${STATE.bandColorMode === "spinZ" ? "selected" : ""}>Spin ⟨Sz⟩</option>
+            <option value="spinX" ${STATE.bandColorMode === "spinX" ? "selected" : ""}>Spin ⟨Sx⟩</option>
+            <option value="spinY" ${STATE.bandColorMode === "spinY" ? "selected" : ""}>Spin ⟨Sy⟩</option>
           </select>
-          <select class="castep-input" id="tb-band-orbsel" style="width:auto;font-size:12px;display:${STATE.bandColorMode === "orbital" ? "inline-block" : "none"};">
+          <select class="castep-input tb-ctrl-sel" id="tb-band-orbsel" style="display:${STATE.bandColorMode === "orbital" ? "inline-block" : "none"};">
             <option value="all" ${STATE.selectedOrb === "all" ? "selected" : ""}>All Orbitals</option>
             ${orbOpts}
           </select>
-          <label class="castep-chk-lbl" style="margin-left:4px;">
+          <label class="castep-chk-lbl tb-ctrl-chk" title="Display side-by-side Density of States">
             <input type="checkbox" id="tb-chk-splitdos" ${STATE.splitDos ? "checked" : ""} />
-            Band + DOS Split
+            DOS
           </label>
         </div>
-        <div class="tb-ctrl-group">
-          <input type="text" class="castep-input tb-mono" id="tb-kpath-input" value="${esc(kStr)}" style="width:138px;font-size:12px;" title="High-symmetry k-path (e.g. K'-Γ-M-K-Γ, -X-Γ-X, or Γ->(0.25,0.25,0)->K) — press Enter to apply" />
-          <button type="button" class="btn btn-outline btn-sm" id="tb-kpath-apply">Apply k-path</button>
-          <button type="button" class="btn btn-outline btn-sm ${STATE.kPathEditorOpen ? "active" : ""}" id="tb-kpath-edit-toggle" title="Open interactive table to edit exact k-point fractional coordinates">✏️ Edit k-Points</button>
-          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#475569;font-weight:600;" title="Number of k-points sampled per path segment (16–120)">
-            Pts/seg:
-            <input type="number" id="tb-kpath-nseg" class="castep-input-sm tb-mono" min="16" max="120" step="4" value="${STATE.nPerSeg}" style="width:52px;" />
+
+        <div class="tb-ctrl-group tb-ctrl-kpath-cluster">
+          <input type="text" class="castep-input tb-mono tb-kpath-inp" id="tb-kpath-input" value="${esc(kStr)}" title="High-symmetry k-path (e.g. K'-Γ-M-K-Γ, M-K-Γ-K'-M, or Γ->(0.25,0.25,0)->K) — press Enter to apply" />
+          <button type="button" class="btn btn-outline btn-sm tb-ctrl-btn" id="tb-kpath-apply">Apply</button>
+          <button type="button" class="btn btn-outline btn-sm tb-ctrl-btn ${STATE.kPathEditorOpen ? "active" : ""}" id="tb-kpath-edit-toggle" title="Open interactive table to edit exact fractional k-point coordinates">✏️ k-Points</button>
+          <label class="tb-ctrl-pts" title="k-points per segment (16–120)">
+            <span>Pts</span>
+            <input type="number" id="tb-kpath-nseg" class="castep-input-sm tb-mono" min="16" max="120" step="4" value="${STATE.nPerSeg}" style="width:46px;" />
           </label>
-          <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.exportCanvasPNG('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.png')">🖼️ PNG</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.exportCanvasSVG('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.svg')">📐 SVG</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.exportPlotCSV('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.csv')">📄 CSV</button>
+        </div>
+
+        <div class="tb-export-seg" role="group" aria-label="Export band plot">
+          <button type="button" class="tb-seg-btn" onclick="TB_PLOTS.exportCanvasPNG('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.png')" title="Download High-DPI PNG">PNG</button>
+          <button type="button" class="tb-seg-btn" onclick="TB_PLOTS.exportCanvasSVG('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.svg')" title="Download Vector SVG">SVG</button>
+          <button type="button" class="tb-seg-btn" onclick="TB_PLOTS.exportPlotCSV('tb-canvas-bands', 'tb_${esc(STATE.modelId)}_bands.csv')" title="Download Numerical CSV">CSV</button>
         </div>
       </div>
 
@@ -2955,13 +2965,19 @@
     const sm = STATE.bands.summary;
     const strip = document.getElementById("tb-band-metric-strip");
     if (strip) {
+      const gapBadge = sm.gap < 0.005 ? "0.000 eV (Metallic)" : `${fmt(sm.gap, 3)} eV (${sm.isDirect ? "Direct" : "Indirect"})`;
+      const mStr = `${sm.cbmMass != null ? fmt(sm.cbmMass, 2) : "—"} / ${sm.vbmMass != null ? fmt(Math.abs(sm.vbmMass), 2) : "—"} m<sub>0</sub>`;
       strip.innerHTML = `
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Band Gap E<sub>g</sub></div><div class="vaspan-metric-val">${sm.gap < 0.005 ? "0.000 eV (Metallic)" : `${fmt(sm.gap, 3)} eV (${sm.isDirect ? "Direct" : "Indirect"})`}</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Energy Window</div><div class="vaspan-metric-val">[${fmt(sm.eMin, 2)}, ${fmt(sm.eMax, 2)}] eV</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Band 1 Width</div><div class="vaspan-metric-val">${fmt(sm.bandwidth0, 3)} eV</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Effective Mass m<sub>e</sub><sup>*</sup> / m<sub>h</sub><sup>*</sup></div><div class="vaspan-metric-val">${sm.cbmMass != null ? fmt(sm.cbmMass, 2) : "—"} / ${sm.vbmMass != null ? fmt(Math.abs(sm.vbmMass), 2) : "—"} m<sub>0</sub></div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">VBM SOC Split ΔE<sub>SO</sub></div><div class="vaspan-metric-val">${sm.spinSplitK != null ? `${(sm.spinSplitK * 1000).toFixed(1)} meV` : "—"}</div></div>
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Fermi Level E<sub>F</sub></div><div class="vaspan-metric-val">${STATE.dos ? fmt(STATE.dos.eFermi, 3) + " eV" : "—"}</div></div>
+        <span class="tb-mi-item"><span class="tb-mi-lbl">E<sub>g</sub></span><strong class="tb-mono">${gapBadge}</strong></span>
+        <span class="tb-mi-sep"></span>
+        <span class="tb-mi-item"><span class="tb-mi-lbl">E<sub>F</sub></span><strong class="tb-mono">${STATE.dos ? fmt(STATE.dos.eFermi, 3) + " eV" : "—"}</strong></span>
+        <span class="tb-mi-sep"></span>
+        <span class="tb-mi-item"><span class="tb-mi-lbl">Window</span><strong class="tb-mono">[${fmt(sm.eMin, 2)}, ${fmt(sm.eMax, 2)}] eV</strong></span>
+        <span class="tb-mi-sep"></span>
+        <span class="tb-mi-item"><span class="tb-mi-lbl">m<sub>e</sub><sup>*</sup>/m<sub>h</sub><sup>*</sup></span><strong class="tb-mono">${mStr}</strong></span>
+        ${sm.spinSplitK != null ? `<span class="tb-mi-sep"></span><span class="tb-mi-item"><span class="tb-mi-lbl">ΔE<sub>SO</sub>(K)</span><strong class="tb-mono">${(sm.spinSplitK * 1000).toFixed(1)} meV</strong></span>` : ""}
+        <span class="tb-mi-sep"></span>
+        <span class="tb-mi-item"><span class="tb-mi-lbl">BW<sub>1</sub></span><strong class="tb-mono">${fmt(sm.bandwidth0, 3)} eV</strong></span>
       `;
     }
 
@@ -3697,12 +3713,13 @@
       return r;
     };
     const x = wrap(kf[0]), y = wrap(kf[1]), z = wrap(kf[2]);
-    const tol = isEndpoint ? 0.028 : 0.016;
+    const tol = isEndpoint ? 0.032 : 0.020;
     const near = (a, b) => Math.abs(a - b) < tol;
-    if (near(x, 0) && near(y, 0) && near(z, 0)) return "Γ";
-    if (near(x, 0.5) && near(y, 0) && near(z, 0)) return "M";
-    if (near(x, 0) && near(y, 0.5) && near(z, 0)) return "M";
-    if (near(x, 0.5) && near(y, 0.5) && near(z, 0)) return "M";
+    const zZero = (STATE.compiled?.dim === 2) || near(z, 0);
+    if (near(x, 0) && near(y, 0) && zZero) return "Γ";
+    if (near(x, 0.5) && near(y, 0) && zZero) return "M";
+    if (near(x, 0) && near(y, 0.5) && zZero) return "M";
+    if (near(x, 0.5) && near(y, 0.5) && zZero) return "M";
     if ((near(x, 1 / 3) && near(y, 1 / 3)) || (near(x, 1 / 3) && near(y, -1 / 3))) return "K";
     if ((near(x, -1 / 3) && near(y, -1 / 3)) || (near(x, -1 / 3) && near(y, 1 / 3))) return "K'";
     if (near(x, 0.5) && near(y, 0.5) && near(z, 0.5)) return "L";
@@ -4811,6 +4828,7 @@
     initTightBindingTab,
     selectModel,
     scheduleSolve,
+    redrawActiveCanvases,
     switchSubTab,
     switchSidebarMode,
     togglePlotStyleBar,
