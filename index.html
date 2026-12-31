@@ -5,16 +5,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=434"
-    onerror="this.href='/static/styles.css?v=434'" />
+  <link rel="stylesheet" href="styles.css?v=435"
+    onerror="this.href='/static/styles.css?v=435'" />
   <link rel="stylesheet" href="vaspan.css?v=432"
     onerror="this.href='/static/vaspan.css?v=432'" />
   <link rel="stylesheet" href="tb_studio.css?v=414"
     onerror="this.href='/static/tb_studio.css?v=414'" />
   <link rel="stylesheet" href="pdf_studio.css?v=429"
     onerror="this.href='/static/pdf_studio.css?v=429'" />
-  <link rel="stylesheet" href="mobile-responsive.css?v=427"
-    onerror="this.href='/static/mobile-responsive.css?v=427'" />
+  <link rel="stylesheet" href="mobile-responsive.css?v=435"
+    onerror="this.href='/static/mobile-responsive.css?v=435'" />
   <!-- Unified Publication & Magazine Typography: Source Serif 4 (Body), Merriweather (Headlines), Inter (UI), STIX Two Text (Math) + KaTeX 0.16.11 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -6624,7 +6624,7 @@
             <!-- RIGHT MAIN VISUALIZATION & TABLES STAGE -->
             <div class="pd-main-stage">
               <div id="post-data-summary-strip" class="pd-stage-summary-strip">
-                <span>Tracks atomic layer spacings, interlayer gaps, and bond-length evolution across crystal structures.</span>
+                <span><strong>Distances:</strong> Tracks atomic layer spacings, interlayer gaps, and bond-length evolution across <code>*.cif</code> / <code>*.cell</code> structures.</span>
               </div>
 
               <!-- Interactive Curve Show/Hide Toggle Chips -->
@@ -7190,7 +7190,7 @@
             <div class="pd-main-stage">
               <!-- Calculation Regime & Symmetry Summary Strip -->
               <div id="tr-summary-strip" class="pd-stage-summary-strip">
-                <span>Analyzes Rashba spin splitting, 2D spin textures, Berry curvature Ω<sub>z</sub>(k), and topological invariants.</span>
+                <span><strong>Rashba &amp; Ω<sub>z</sub>:</strong> Analyzes Rashba spin splitting, 2D spin textures, Berry curvature Ω<sub>z</sub>(k), and topological invariants.</span>
               </div>
 
               <!-- 4-Card Rashba, Spin Texture, Valley & Topology KPI Grid -->
@@ -7800,7 +7800,7 @@
             <div class="pd-main-stage">
               <!-- Calculation Summary & Fermi Reference Strip -->
               <div id="sv-summary-strip" class="pd-stage-summary-strip">
-                <span>Quantifies spin splitting, valley splitting (K / K′), and valley polarization across multi-field band structures.</span>
+                <span><strong>Spin &amp; Valley:</strong> Quantifies spin splitting, valley splitting (K / K′), and valley polarization across multi-field band structures.</span>
               </div>
 
               <!-- 4-Card Spin & Valley KPI Grid (matches Tab 2 tr-kpi-card style) -->
@@ -8228,7 +8228,7 @@
             <div class="pd-main-stage">
               <!-- Summary Strip -->
               <div id="pol-summary-strip" class="pd-stage-summary-strip">
-                <span>Extracts CASTEP polarization from Berry-phase Properties (E=0) or finite E-field Energy sweeps via −(1/A)∂E<sub>tot</sub>/∂E<sub>z</sub>, planar charge density ρ̄(z), and field-subtracted potential step ε<sub>0</sub>ΔΦ.</span>
+                <span><strong>Polar &amp; FE:</strong> Extracts CASTEP polarization from Berry phase (E = 0), finite-field −(1/A)∂E<sub>tot</sub>/∂E<sub>z</sub>, planar charge ρ(z), and potential step ε<sub>0</sub>ΔΦ.</span>
               </div>
 
               <!-- 4-Card Quantitative KPI Grid -->
@@ -8252,7 +8252,7 @@
                 <!-- 7-View Switcher Bar -->
                 <div class="sv-view-tab-bar pol-view-tab-bar-compact" id="pol-view-tab-bar">
                   <button type="button" class="sv-view-tab-btn active" data-pol-view="sweep_p"
-                    onclick="setPolSweepView('sweep_p')">📊 P, E<sub>tot</sub> &amp; ΔΦ</button>
+                    onclick="setPolSweepView('sweep_p')"><span>📊 P, E<sub>tot</sub> &amp; ΔΦ</span></button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="fe_switching"
                     onclick="setPolSweepView('fe_switching')">🔄 FE Switch</button>
                   <button type="button" class="sv-view-tab-btn" data-pol-view="ci_neb"
@@ -8828,7 +8828,7 @@
             <div class="pd-main-stage">
               <!-- Summary Strip -->
               <div id="opt-summary-strip" class="pd-stage-summary-strip">
-                <span>Compares optical spectra, in-plane and out-of-plane dielectric response, birefringence, and piezoelectric tensors across external fields.</span>
+                <span><strong>Optics &amp; ε<sub>r</sub>:</strong> Compares optical spectra, in-plane and out-of-plane dielectric response, birefringence, and piezoelectric tensors across fields.</span>
               </div>
 
               <!-- 4-Card Quantitative KPI Grid -->
@@ -9258,7 +9258,7 @@
             <!-- RIGHT MAIN STAGE -->
             <div class="pd-main-stage">
               <div id="fe-summary-strip" class="pd-stage-summary-strip">
-                <span>Computes defect, doping, and electric-field formation energies from CASTEP optimization/energy folders across chemical potential stability regimes.</span>
+                <span><strong>Formation E:</strong> Computes defect, doping, and electric-field formation energies from CASTEP folders across chemical potential stability regimes.</span>
               </div>
 
               <!-- Input / Element-Reference Diagnostic Banner -->
@@ -9607,7 +9607,7 @@
             <div class="pd-main-stage">
               <!-- Summary Strip -->
               <div id="stn-summary-strip" class="pd-stage-summary-strip">
-                <span>Upload CASTEP strain folders (<code>*.castep</code>, <code>*_BandStr.bands</code>, <code>*.ome_bin</code>, <code>*.cell</code>, <code>*.xcd</code>) or load the realistic Janus MoSSe demo to analyze mechanical, electronic, splitting &amp; optical properties.</span>
+                <span><strong>Strain Eng.:</strong> Upload CASTEP strain folders (<code>*.castep</code>, <code>*.bands</code>, <code>*.ome_bin</code>, <code>*.cell</code>, <code>*.xcd</code>) or load the Janus MoSSe demo.</span>
               </div>
 
               <!-- 4-Card Quantitative KPI Grid -->
@@ -10236,8 +10236,8 @@
 
           <!-- RIGHT MAIN STAGE -->
           <div class="pd-main-stage">
-            <div class="pd-stage-summary-strip" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-              <span>Publication-grade kinematical powder X-ray &amp; neutron diffraction engine with NIST standards, ionic/anomalous scattering, TCH Pseudo-Voigt + FCJ asymmetry, and 2D reciprocal space studio.</span>
+            <div class="pd-stage-summary-strip" style="justify-content:space-between;">
+              <span><strong>XRD Studio:</strong> Kinematical powder X-ray &amp; neutron diffraction with NIST standards, TCH Pseudo-Voigt + FCJ asymmetry, and 2D reciprocal space.</span>
               <span id="xrd-worker-pill" class="xrd-worker-pill is-ready" title="Dedicated Web Worker compute status">⚡ Worker ready</span>
             </div>
 
@@ -10699,7 +10699,7 @@
 
           <div class="pd-main-stage">
             <div class="pd-stage-summary-strip">
-              <span>Analyzes magnetocrystalline anisotropy (MAE), polar/azimuthal angular energy landscapes, electric-field VCMA modulation, Bruno spin-orbit coupling, and dipolar shape anisotropy from CASTEP runs.</span>
+              <span><strong>MAE Studio:</strong> Analyzes magnetocrystalline anisotropy (MAE), angular energy landscapes, VCMA modulation, Bruno SOC, and dipolar shape anisotropy.</span>
             </div>
             <div id="mae-diagnostic-banner" style="display:none; margin-bottom:10px; padding:9px 13px; border-radius:9px; border:1px solid var(--primary-bright); background:var(--primary-tint); color:var(--primary-deep); font-size:12px; line-height:1.48;"></div>
 
@@ -16974,24 +16974,24 @@
     onerror="this.src='/static/castep_aimd.js?v=374'"></script>
   <script defer src="castep_phonon.js?v=364"
     onerror="this.src='/static/castep_phonon.js?v=364'"></script>
-  <script defer src="post_data.js?v=364"
-    onerror="this.src='/static/post_data.js?v=364'"></script>
+  <script defer src="post_data.js?v=435"
+    onerror="this.src='/static/post_data.js?v=435'"></script>
   <script defer src="wannier90_berry.js?v=312"
     onerror="this.src='/static/wannier90_berry.js?v=312'"></script>
-  <script defer src="topo_rashba.js?v=367"
-    onerror="this.src='/static/topo_rashba.js?v=367'"></script>
-  <script defer src="spin_valley.js?v=367"
-    onerror="this.src='/static/spin_valley.js?v=367'"></script>
-  <script defer src="potential_polar.js?v=434"
-    onerror="this.src='/static/potential_polar.js?v=434'"></script>
+  <script defer src="topo_rashba.js?v=435"
+    onerror="this.src='/static/topo_rashba.js?v=435'"></script>
+  <script defer src="spin_valley.js?v=435"
+    onerror="this.src='/static/spin_valley.js?v=435'"></script>
+  <script defer src="potential_polar.js?v=435"
+    onerror="this.src='/static/potential_polar.js?v=435'"></script>
   <script defer src="cineb_analyzer.js?v=364"
     onerror="this.src='/static/cineb_analyzer.js?v=364'"></script>
-  <script defer src="optics_sweep.js?v=364"
-    onerror="this.src='/static/optics_sweep.js?v=364'"></script>
-  <script defer src="formation_energy.js?v=381"
-    onerror="this.src='/static/formation_energy.js?v=381'"></script>
-  <script defer src="strain_analyzer.js?v=381"
-    onerror="this.src='/static/strain_analyzer.js?v=381'"></script>
+  <script defer src="optics_sweep.js?v=435"
+    onerror="this.src='/static/optics_sweep.js?v=435'"></script>
+  <script defer src="formation_energy.js?v=435"
+    onerror="this.src='/static/formation_energy.js?v=435'"></script>
+  <script defer src="strain_analyzer.js?v=435"
+    onerror="this.src='/static/strain_analyzer.js?v=435'"></script>
   <script defer src="xrd_scattering_data.js?v=380"
     onerror="this.src='/static/xrd_scattering_data.js?v=380'"></script>
   <script defer src="xrd_standards.js?v=380"

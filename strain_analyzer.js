@@ -4254,7 +4254,7 @@ function renderStrainAnalyzerAll() {
   if (modeSel && modeSel.value !== S.strainMode) modeSel.value = S.strainMode;
 
   if (!S.cases.length || !sum) {
-    if (strip) strip.innerHTML = `<span>Upload CASTEP strain folders (<code>*.castep</code>, <code>*_BandStr.bands</code>, <code>*.ome_bin</code>, <code>*.cell</code>, <code>*.xcd</code>) or load the realistic Janus MoSSe demo to analyze all mechanical, electronic, splitting &amp; optical properties.</span>`;
+    if (strip) strip.innerHTML = `<span><strong>Strain Eng.:</strong> Upload CASTEP strain folders (<code>*.castep</code>, <code>*.bands</code>, <code>*.ome_bin</code>, <code>*.cell</code>, <code>*.xcd</code>) or load the Janus MoSSe demo.</span>`;
     if (kpiGrid) kpiGrid.style.display = "none";
     if (tbody) tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:18px; color:#64748b;">No CASTEP strain folders loaded yet. Click <strong>📁 + Add Strain Folder</strong> or <strong>🧪 Load Demo</strong>.</td></tr>`;
     if (constBody) constBody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:14px; color:#64748b;">Derived elastic moduli, deformation potentials, phase transitions &amp; optical shifts will appear here.</td></tr>`;

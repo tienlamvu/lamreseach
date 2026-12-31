@@ -5318,7 +5318,7 @@
     const c = SV_STATE.cases[SV_STATE.activeCaseIdx];
     if (!SV_STATE.cases.length || !r || !c) {
       if (strip) {
-        strip.innerHTML = `<span>Quantifies spin splitting, valley splitting (K / K′), and valley polarization across multi-field band structures.</span>`;
+        strip.innerHTML = `<span><strong>Spin &amp; Valley:</strong> Quantifies spin splitting, valley splitting (K / K′), and valley polarization across multi-field band structures.</span>`;
       }
       if (wsBox) wsBox.style.display = "none";
       if (efBadge) efBadge.innerHTML = `E<sub>F</sub>: —`;

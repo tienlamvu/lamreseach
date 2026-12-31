@@ -9925,7 +9925,7 @@ function _polRenderSummaryAndKpis() {
   const scrub = document.getElementById("pol-case-scrub-bar");
   if (!S.cases.length) {
     if (strip) {
-      strip.innerHTML = `<span>Extracts CASTEP polarization from Berry-phase Properties (E=0) or finite E-field Energy sweeps via −(1/A)∂E<sub>tot</sub>/∂E<sub>z</sub>, planar charge density ρ̄(z), and field-subtracted potential step ε<sub>0</sub>ΔΦ.</span>`;
+      strip.innerHTML = `<span><strong>Polar &amp; FE:</strong> Extracts CASTEP polarization from Berry phase (E = 0), finite-field −(1/A)∂E<sub>tot</sub>/∂E<sub>z</sub>, planar charge ρ(z), and potential step ε<sub>0</sub>ΔΦ.</span>`;
     }
     if (kpi) { kpi.style.display = "none"; kpi.innerHTML = ""; }
     if (scrub) scrub.style.display = "none";

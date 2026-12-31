@@ -5819,7 +5819,7 @@ function renderTopoRashbaAll(opts = {}) {
   if (!analysis) {
     _trRenderActiveWorkspaceSidebar(null);
     if (strip) {
-      strip.innerHTML = `<span>Analyzes Rashba spin splitting, 2D spin textures, Berry curvature Ω<sub>z</sub>(k), and topological invariants.</span>`;
+      strip.innerHTML = `<span><strong>Rashba &amp; Ω<sub>z</sub>:</strong> Analyzes Rashba spin splitting, 2D spin textures, Berry curvature Ω<sub>z</sub>(k), and topological invariants.</span>`;
     }
     if (kpiBox) kpiBox.style.display = "none";
     const hsSum = document.getElementById("tr-hs-sym-summary");

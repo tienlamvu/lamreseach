@@ -36595,14 +36595,32 @@ mark.wr-hl {
   padding: 5px 8px !important;
   font-size: 11.4px !important;
 }
+.pd-subtab-btn:focus:not(:focus-visible),
+.castep-stage-tab:focus:not(:focus-visible) {
+  outline: none !important;
+}
+.pd-subtab-btn:focus-visible,
+.castep-stage-tab:focus-visible {
+  outline: 2px solid var(--primary, #b45309) !important;
+  outline-offset: 1px;
+}
 .pd-subtab-btn span:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  display: inline-block;
+  line-height: 1.25;
+}
+.pd-subtab-btn sub,
+.pd-subtab-btn sup {
+  font-size: 0.74em;
+  line-height: 0;
+  vertical-align: baseline;
+  position: relative;
+  margin: 0;
 }
 .pd-subtab-btn sub {
-  margin-left: 1px;
-  margin-right: 1px;
+  top: 0.22em;
+}
+.pd-subtab-btn sup {
+  top: -0.32em;
 }
 
 /* 3. CastAn VESTA 3D Builder Top Toolbar — Warm Amber Harmonization & Compact Single-Row Fit */
@@ -39788,10 +39806,15 @@ body.studio-fs-mae #tab-mae .pd-main-stage canvas {
 }
 
 /* ============================================================================
-   v434: Unified Tab Status & Summary Strip Typography, Colors & Geometry
+   v434/v435: Unified Tab Status & Summary Strip Typography, Colors & Geometry
    Guarantees 100% pixel-identical font, size, color, border, padding, height,
-   and inline file-extension badges across ALL CastAn, Post-Data, XRD & MAE tabs.
+   inline file-extension badges, and zero flex-shrink clipping across ALL
+   CastAn, Post-Data, XRD & MAE stage tabs (normal & fullscreen).
    ============================================================================ */
+.pd-main-stage > *,
+.pd-left-sidebar > * {
+  flex-shrink: 0;
+}
 .castep-elec-summary-strip,
 .castep-elec-summary-strip.castep-elec-summary-slim,
 .castep-elec-summary-strip.pot-summary-strip,
@@ -39801,6 +39824,8 @@ body.studio-fs-mae #tab-mae .pd-main-stage canvas {
   display: flex !important;
   align-items: center !important;
   flex-wrap: wrap !important;
+  flex-shrink: 0 !important;
+  height: auto !important;
   gap: 6px 14px !important;
   min-height: 36px;
   padding: 8px 13px !important;
@@ -39811,7 +39836,7 @@ body.studio-fs-mae #tab-mae .pd-main-stage canvas {
   font-family: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif) !important;
   font-size: 12px !important;
   font-weight: 500 !important;
-  line-height: 1.42 !important;
+  line-height: 1.45 !important;
   color: var(--primary-deep, #78350f) !important;
   font-variant-numeric: tabular-nums;
   box-sizing: border-box;
@@ -39837,9 +39862,10 @@ body.studio-fs-mae #tab-mae .pd-main-stage canvas {
 }
 .castep-elec-summary-strip code,
 .castep-aimd-intro-bar code,
-.pd-stage-summary-strip code {
+.pd-stage-summary-strip code,
+.pd-side-hint code {
   font-family: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif) !important;
-  font-size: 11.5px !important;
+  font-size: 11.2px !important;
   font-weight: 600 !important;
   color: #92400e !important;
   background: rgba(180, 83, 9, 0.10) !important;

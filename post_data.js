@@ -3005,7 +3005,7 @@ function renderPostDataTab() {
   const strip = document.getElementById("post-data-summary-strip");
   if (strip) {
     if (!res) {
-      strip.innerHTML = `<span>Tracks atomic layer spacings, interlayer gaps, and bond-length evolution across crystal structures.</span>`;
+      strip.innerHTML = `<span><strong>Distances:</strong> Tracks atomic layer spacings, interlayer gaps, and bond-length evolution across <code>*.cif</code> / <code>*.cell</code> structures.</span>`;
     } else {
       const topMover = [...res.seriesStats].sort((a, b) => b.maxAbsDel - a.maxAbsDel)[0];
       const fmts = [...new Set(POST_DATA_STATE.items.filter(i => i.enabled).map(i => i.format || "CIF"))].join("/");

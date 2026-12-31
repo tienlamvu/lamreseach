@@ -2569,7 +2569,7 @@ function _optRenderSummaryAndKpis() {
 
   if (!S.cases.length) {
     if (strip) {
-      strip.innerHTML = `<span>Compares optical spectra, in-plane and out-of-plane dielectric response, birefringence, and piezoelectric tensors across external fields.</span>`;
+      strip.innerHTML = `<span><strong>Optics &amp; ε<sub>r</sub>:</strong> Compares optical spectra, in-plane and out-of-plane dielectric response, birefringence, and piezoelectric tensors across fields.</span>`;
     }
     if (kpi) { kpi.style.display = "none"; kpi.innerHTML = ""; }
     if (scrub) scrub.style.display = "none";

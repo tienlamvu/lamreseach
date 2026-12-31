@@ -2461,7 +2461,7 @@ function renderFormationEnergyAll() {
 
   if (strip) {
     if (!hasData) {
-      strip.innerHTML = `<span>Computes defect, doping, and electric-field formation energies from CASTEP optimization/energy folders across chemical potential stability regimes.</span>`;
+      strip.innerHTML = `<span><strong>Formation E:</strong> Computes defect, doping, and electric-field formation energies from CASTEP folders across chemical potential stability regimes.</span>`;
     } else {
       const modeCol = sum.hasFieldSweep ? "#3730a3" : "#065f46";
       const modeBg  = sum.hasFieldSweep ? "#eef2ff" : "#ecfdf5";
