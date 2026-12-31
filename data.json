@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-31T02:01:42.824Z",
+  "exported_at": "2026-12-31T02:05:26.956Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -4477,7 +4477,7 @@
       "id": 1797937685401,
       "mendeley_id": "206704e4-f4ec-3d3e-bce0-729f107e5fd8",
       "source_origin": "mendeley",
-      "mendeley_synced_at": 1798682489578,
+      "mendeley_synced_at": 1798682724983,
       "doi": "10.1021/nn403738b",
       "title": "Electrically Driven Tuning of the Dielectric Constant in MoS₂ Layers",
       "authors": "Elton J. G. Santos, Efthimios Kaxiras",
@@ -4489,7 +4489,7 @@
       "pages": "10741-10746",
       "pdf_url": "",
       "abstract": "",
-      "citation_count": 0,
+      "citation_count": 212,
       "material_system": "",
       "synthesis_method": "",
       "characterization_tags": "",
