@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2026-12-31T02:05:37.154Z",
+  "exported_at": "2026-12-31T02:48:54.899Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -18409,15 +18409,16 @@
         "computation_vasp_tutorial": true,
         "computation_tb": false,
         "theory_periodic": true,
+        "extension_pdf": true,
         "theory_scholar": true,
         "writing_suite": false,
         "editorial_desk": "none",
         "calendar_sync": "read",
-        "reports_quizzes": "own",
+        "reports_quizzes": "none",
         "data_export": false,
         "data_global_sync": false
       },
-      "updatedAtMs": 1798605874783
+      "updatedAtMs": 1798685331199
     }
   },
   "access_policy": {
@@ -18452,6 +18453,16 @@
   },
   "role_upgrade_requests": [],
   "admin_audit_log": [
+    {
+      "id": "aud_1798685331200_425m",
+      "timestamp": "2026-12-31 11:48:51",
+      "timestampMs": 1798685331200,
+      "actor": "lamvt.skku@gmail.com",
+      "category": "RBAC",
+      "action": "Customized Role Template",
+      "target": "",
+      "detail": "Updated permissions & defaults for \"Guest / Visiting Collaborator\" (guest)."
+    },
     {
       "id": "aud_1798636546780_3to9",
       "timestamp": "2026-12-30 22:15:46",
