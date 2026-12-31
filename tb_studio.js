@@ -212,7 +212,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=437");
+      _worker = new Worker("tb_worker.js?v=438");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -542,8 +542,9 @@
         { key: "u11",       label: "3rd-NN u₁₁ (eV)",                val: g("u11"),       min: -0.6,  max: 0.6 },
         { key: "u12",       label: "3rd-NN u₁₂ (eV)",                val: g("u12"),       min: -0.6,  max: 0.6 },
         { key: "u22",       label: "3rd-NN u₂₂ (eV)",                val: g("u22"),       min: -0.6,  max: 0.6 },
-        { key: "lambdaSoc", label: "Atomic SOC λ_SO (eV)",           val: g("lambdaSoc"), min: 0.0,   max: 0.40 },
-        { key: "rashba",    label: "Janus Rashba α_R (eV)",          val: g("rashba"),    min: 0.0,   max: 0.25 }
+        { key: "lambdaSoc", label: "VBM SOC λ_SO (eV)",              val: g("lambdaSoc"), min: 0.0,   max: 0.40 },
+        { key: "deltaC",    label: "CBM Ising SOC Δ_c (eV)",         val: g("deltaC"),    min: -0.08, max: 0.08 },
+        { key: "rashba",    label: "Janus Rashba t_R (eV)",          val: g("rashba"),    min: 0.0,   max: 0.06 }
       ];
     }
     const m = global.TB_MODELS.getModelById(STATE.modelId);
@@ -2103,7 +2104,8 @@
     presetHost.querySelectorAll("[data-tmd]").forEach(btn => {
       btn.addEventListener("click", () => {
         const key = btn.dataset.tmd;
-        STATE.params = { material: key, lambdaSoc: M.TMD_PRESETS[key]?.lambdaSoc || 0.073, rashba: 0, magZ: 0, tScale: 1.0 };
+        const pr = M.TMD_PRESETS[key] || {};
+        STATE.params = { material: key, lambdaSoc: pr.lambdaSoc || 0.073, deltaC: pr.deltaC ?? 0, rashba: 0, magZ: 0, tScale: 1.0 };
         renderSidebarDynamic();
         scheduleSolve({ immediate: true });
       });
@@ -2112,7 +2114,7 @@
       btn.addEventListener("click", () => {
         const key = btn.dataset.ma2z4;
         const pr = M.MA2Z4_PRESETS[key] || {};
-        STATE.params = { material: key, lambdaSoc: pr.lambdaSoc ?? 0.065, rashba: pr.rashba ?? 0, magZ: 0, tScale: 1.0 };
+        STATE.params = { material: key, lambdaSoc: pr.lambdaSoc ?? 0.065, deltaC: pr.deltaC ?? 0, rashba: pr.rashba ?? 0, magZ: 0, tScale: 1.0 };
         renderSidebarDynamic();
         scheduleSolve({ immediate: true });
       });
@@ -4021,7 +4023,8 @@
       const pr = M.MA2Z4_PRESETS?.[matKey] || {};
       STATE.params.material = matKey;
       STATE.params.lambdaSoc = pr.lambdaSoc ?? 0.065;
-      STATE.params.rashba = r.isJanus ? Math.max(0.035, pr.rashba || 0.038) : (pr.rashba || 0);
+      STATE.params.deltaC = pr.deltaC ?? (matKey.startsWith("W") ? +0.028 : -0.012);
+      STATE.params.rashba = r.isJanus ? (pr.rashba || 0.009) : 0.0;
       STATE.params.magZ = r.hasMagnetic ? 0.05 : 0;
       STATE.params.tScale = 1.0;
     } else if (methodId === "effective_perovskite") {
@@ -4041,7 +4044,14 @@
       STATE.params.hexAngle = r.hexAngle || 120;
       STATE.params.useTnn = true;
       Object.assign(STATE.params, tnnDef);
-      STATE.params.rashba = r.isJanus ? 0.025 : 0.0;
+      // Realistic Janus TMD Ising CBM SOC (deltaC) & Rashba hopping t_R (alpha_R(Gamma) = 3*a*t_R ~ 0.077 eV*A for MoSSe!)
+      if (r.isJanus) {
+        STATE.params.deltaC = matKey.startsWith("W") ? +0.033 : -0.012;
+        STATE.params.rashba = matKey.startsWith("W") ? 0.014 : 0.008;
+      } else {
+        STATE.params.deltaC = tnnDef.deltaC ?? (matKey.startsWith("W") ? +0.030 : -0.003);
+        STATE.params.rashba = 0.0;
+      }
       STATE.params.magZ = r.hasMagnetic ? 0.05 : 0.0;
       if (r.hexAngle === 60) {
         STATE.kPath = [

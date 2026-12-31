@@ -23,18 +23,19 @@
   "use strict";
 
   const TMD_PRESETS = {
-    MoS2:  { label: "MoS₂ (GGA)",  a: 3.190, eps1: 1.046, eps2: 2.104, t0: -0.184, t1: 0.401, t2: 0.507, t11: 0.218, t12: 0.338, t22: 0.057, lambdaSoc: 0.073 },
-    WS2:   { label: "WS₂ (GGA)",   a: 3.191, eps1: 1.130, eps2: 2.275, t0: -0.206, t1: 0.567, t2: 0.536, t11: 0.286, t12: 0.384, t22: -0.061, lambdaSoc: 0.211 },
-    MoSe2: { label: "MoSe₂ (GGA)", a: 3.326, eps1: 0.919, eps2: 2.065, t0: -0.188, t1: 0.317, t2: 0.456, t11: 0.211, t12: 0.290, t22: 0.130, lambdaSoc: 0.091 },
-    WSe2:  { label: "WSe₂ (GGA)",  a: 3.325, eps1: 0.943, eps2: 2.179, t0: -0.207, t1: 0.457, t2: 0.486, t11: 0.263, t12: 0.329, t22: 0.034, lambdaSoc: 0.228 }
+    MoS2:  { label: "MoS₂ (GGA)",  a: 3.190, eps1: 1.046, eps2: 2.104, t0: -0.184, t1: 0.401, t2: 0.507, t11: 0.218, t12: 0.338, t22: 0.057, lambdaSoc: 0.073, deltaC: -0.003 },
+    WS2:   { label: "WS₂ (GGA)",   a: 3.191, eps1: 1.130, eps2: 2.275, t0: -0.206, t1: 0.567, t2: 0.536, t11: 0.286, t12: 0.384, t22: -0.061, lambdaSoc: 0.211, deltaC: +0.030 },
+    MoSe2: { label: "MoSe₂ (GGA)", a: 3.326, eps1: 0.919, eps2: 2.065, t0: -0.188, t1: 0.317, t2: 0.456, t11: 0.211, t12: 0.290, t22: 0.130, lambdaSoc: 0.091, deltaC: -0.020 },
+    WSe2:  { label: "WSe₂ (GGA)",  a: 3.325, eps1: 0.943, eps2: 2.179, t0: -0.207, t1: 0.457, t2: 0.486, t11: 0.263, t12: 0.329, t22: 0.034, lambdaSoc: 0.228, deltaC: +0.037 }
   };
 
   // Liu et al. PRB 88, 085433 (2013) Table III (GGA TNN 3-Band d-Orbital Parameters: NN + NNN + TNN)
+  // + Kormanyos et al. 2D Mater. 2, 022001 (2015) CBM intrinsic Ising SOC deltaC (bright Mo < 0, dark W > 0)
   const TMD_TNN_PRESETS = {
-    MoS2:  { eps1: 0.683, eps2: 1.707, t0: -0.146, t1: -0.114, t2: 0.506, t11: 0.085, t12: 0.162, t22: 0.073, r0: 0.060, r1: -0.236, r2: 0.067, r11: 0.016, r22: 0.087, u0: -0.038, u1: 0.046, u2: 0.001, u11: 0.266, u12: -0.176, u22: -0.150, lambdaSoc: 0.073 },
-    WS2:   { eps1: 0.717, eps2: 1.916, t0: -0.152, t1: -0.097, t2: 0.590, t11: 0.047, t12: 0.178, t22: 0.016, r0: 0.069, r1: -0.261, r2: 0.107, r11: -0.003, r22: 0.109, u0: -0.054, u1: 0.045, u2: 0.002, u11: 0.325, u12: -0.206, u22: -0.163, lambdaSoc: 0.211 },
-    MoSe2: { eps1: 0.684, eps2: 1.546, t0: -0.146, t1: -0.130, t2: 0.432, t11: 0.144, t12: 0.117, t22: 0.075, r0: 0.039, r1: -0.209, r2: 0.069, r11: 0.052, r22: 0.060, u0: -0.042, u1: 0.036, u2: 0.008, u11: 0.272, u12: -0.172, u22: -0.150, lambdaSoc: 0.091 },
-    WSe2:  { eps1: 0.728, eps2: 1.655, t0: -0.146, t1: -0.124, t2: 0.507, t11: 0.117, t12: 0.127, t22: 0.015, r0: 0.036, r1: -0.234, r2: 0.107, r11: 0.044, r22: 0.075, u0: -0.061, u1: 0.032, u2: 0.007, u11: 0.329, u12: -0.202, u22: -0.164, lambdaSoc: 0.228 }
+    MoS2:  { eps1: 0.683, eps2: 1.707, t0: -0.146, t1: -0.114, t2: 0.506, t11: 0.085, t12: 0.162, t22: 0.073, r0: 0.060, r1: -0.236, r2: 0.067, r11: 0.016, r22: 0.087, u0: -0.038, u1: 0.046, u2: 0.001, u11: 0.266, u12: -0.176, u22: -0.150, lambdaSoc: 0.073, deltaC: -0.003 },
+    WS2:   { eps1: 0.717, eps2: 1.916, t0: -0.152, t1: -0.097, t2: 0.590, t11: 0.047, t12: 0.178, t22: 0.016, r0: 0.069, r1: -0.261, r2: 0.107, r11: -0.003, r22: 0.109, u0: -0.054, u1: 0.045, u2: 0.002, u11: 0.325, u12: -0.206, u22: -0.163, lambdaSoc: 0.211, deltaC: +0.030 },
+    MoSe2: { eps1: 0.684, eps2: 1.546, t0: -0.146, t1: -0.130, t2: 0.432, t11: 0.144, t12: 0.117, t22: 0.075, r0: 0.039, r1: -0.209, r2: 0.069, r11: 0.052, r22: 0.060, u0: -0.042, u1: 0.036, u2: 0.008, u11: 0.272, u12: -0.172, u22: -0.150, lambdaSoc: 0.091, deltaC: -0.020 },
+    WSe2:  { eps1: 0.728, eps2: 1.655, t0: -0.146, t1: -0.124, t2: 0.507, t11: 0.117, t12: 0.127, t22: 0.015, r0: 0.036, r1: -0.234, r2: 0.107, r11: 0.044, r22: 0.075, u0: -0.061, u1: 0.032, u2: 0.007, u11: 0.329, u12: -0.202, u22: -0.164, lambdaSoc: 0.228, deltaC: +0.037 }
   };
 
   function makeHexLattice120(a, c = 18.0) {
@@ -64,10 +65,10 @@
   }
 
   const MA2Z4_PRESETS = {
-    MoSi2N4:   { label: "MoSi₂N₄ (PBE)",        a: 2.910, eps1: 0.920, eps2: 2.150, t0: -0.215, t1: 0.365, t2: 0.495, t11: 0.195, t12: 0.310, t22: 0.045, r0: 0.045, r1: -0.180, r2: 0.055, r11: 0.014, r22: 0.068, lambdaSoc: 0.072, rashba: 0.000 },
-    WSi2N4:    { label: "WSi₂N₄ (PBE+SOC)",     a: 2.912, eps1: 0.985, eps2: 2.340, t0: -0.235, t1: 0.510, t2: 0.530, t11: 0.255, t12: 0.355, t22: -0.045, r0: 0.052, r1: -0.205, r2: 0.085, r11: -0.004, r22: 0.082, lambdaSoc: 0.215, rashba: 0.000 },
-    MoSi2N2P2: { label: "Janus MoSi₂N₂P₂",      a: 3.165, eps1: 0.760, eps2: 1.880, t0: -0.190, t1: 0.315, t2: 0.430, t11: 0.168, t12: 0.270, t22: 0.065, r0: 0.036, r1: -0.155, r2: 0.048, r11: 0.022, r22: 0.055, lambdaSoc: 0.078, rashba: 0.032 },
-    WSi2N2P2:  { label: "Janus WSi₂N₂P₂ (SOC)", a: 3.168, eps1: 0.810, eps2: 2.020, t0: -0.205, t1: 0.440, t2: 0.465, t11: 0.218, t12: 0.305, t22: 0.012, r0: 0.042, r1: -0.175, r2: 0.070, r11: 0.008, r22: 0.064, lambdaSoc: 0.220, rashba: 0.055 }
+    MoSi2N4:   { label: "MoSi₂N₄ (PBE)",        a: 2.910, eps1: 0.920, eps2: 2.150, t0: -0.215, t1: 0.365, t2: 0.495, t11: 0.195, t12: 0.310, t22: 0.045, r0: 0.045, r1: -0.180, r2: 0.055, r11: 0.014, r22: 0.068, lambdaSoc: 0.072, deltaC: -0.005, rashba: 0.000 },
+    WSi2N4:    { label: "WSi₂N₄ (PBE+SOC)",     a: 2.912, eps1: 0.985, eps2: 2.340, t0: -0.235, t1: 0.510, t2: 0.530, t11: 0.255, t12: 0.355, t22: -0.045, r0: 0.052, r1: -0.205, r2: 0.085, r11: -0.004, r22: 0.082, lambdaSoc: 0.215, deltaC: +0.025, rashba: 0.000 },
+    MoSi2N2P2: { label: "Janus MoSi₂N₂P₂",      a: 3.165, eps1: 0.760, eps2: 1.880, t0: -0.190, t1: 0.315, t2: 0.430, t11: 0.168, t12: 0.270, t22: 0.065, r0: 0.036, r1: -0.155, r2: 0.048, r11: 0.022, r22: 0.055, lambdaSoc: 0.078, deltaC: -0.014, rashba: 0.009 },
+    WSi2N2P2:  { label: "Janus WSi₂N₂P₂ (SOC)", a: 3.168, eps1: 0.810, eps2: 2.020, t0: -0.205, t1: 0.440, t2: 0.465, t11: 0.218, t12: 0.305, t22: 0.012, r0: 0.042, r1: -0.175, r2: 0.070, r11: 0.008, r22: 0.064, lambdaSoc: 0.220, deltaC: +0.032, rashba: 0.016 }
   };
 
   const PEROVSKITE_PRESETS = {
@@ -424,15 +425,16 @@
       subVariantKey: "material",
       subVariants: Object.entries(TMD_PRESETS).map(([k, v]) => ({ id: k, label: v.label })),
       params: [
-        { key: "material",  label: "TMD Material",          type: "select", val: "MoS2", options: Object.keys(TMD_PRESETS) },
-        { key: "lambdaSoc", label: "Atomic SOC λ_SO (eV)",  min: 0.0,  max: 0.35, step: 0.005, val: 0.073 },
-        { key: "rashba",    label: "Janus Rashba α_R (eV)", min: 0.0,  max: 0.15, step: 0.005, val: 0.0 },
-        { key: "magZ",      label: "Exchange M_z (eV)",     min: -0.2, max: 0.2,  step: 0.005, val: 0.0 },
-        { key: "tScale",    label: "Hopping scale (×)",     min: 0.7,  max: 1.3,  step: 0.02,  val: 1.0 }
+        { key: "material",  label: "TMD Material",            type: "select", val: "MoS2", options: Object.keys(TMD_PRESETS) },
+        { key: "lambdaSoc", label: "VBM SOC λ_SO (eV)",       min: 0.0,   max: 0.35,  step: 0.005, val: 0.073 },
+        { key: "deltaC",    label: "CBM Ising SOC Δ_c (eV)",  min: -0.08, max: 0.08,  step: 0.002, val: -0.003 },
+        { key: "rashba",    label: "Janus Rashba t_R (eV)",   min: 0.0,   max: 0.06,  step: 0.002, val: 0.0 },
+        { key: "magZ",      label: "Exchange M_z (eV)",       min: -0.2,  max: 0.2,   step: 0.005, val: 0.0 },
+        { key: "tScale",    label: "Hopping scale (×)",       min: 0.7,   max: 1.3,   step: 0.02,  val: 1.0 }
       ],
       onVariantChange(variantId, paramObj) {
         const m = TMD_PRESETS[variantId];
-        if (m) paramObj.lambdaSoc = m.lambdaSoc;
+        if (m) { paramObj.lambdaSoc = m.lambdaSoc; paramObj.deltaC = m.deltaC ?? 0; }
       },
       build(p, extra) {
         const matKey = p.material || "MoS2";
@@ -516,6 +518,18 @@
             [-u1,  u11,  u12],
             [u2,   -u12, u22]
           ]);
+        }
+
+        // Intrinsic CBM Ising SOC on d_z2 (second-order chalcogen-p + d_xz/yz mixing; exact C3 + TR invariant!):
+        // H_Ising(k) = -(deltaC / (3*sqrt(3))) * sigma_z * sum_{j=1..3} sin(k.R_j)
+        // Gives exact vertical spin splitting |deltaC| at K/K' (zero at Gamma/M), bright (deltaC<0) vs dark (deltaC>0)!
+        const deltaCVal = (p.deltaC != null && Number.isFinite(Number(p.deltaC))) ? Number(p.deltaC) : (m.deltaC || 0);
+        if (Math.abs(deltaCVal) > 1e-9) {
+          const tIsing = -deltaCVal / (6 * s3);
+          NN_R.forEach(R => {
+            hoppings.push({ a: 0, b: 0, R, re: 0, im: -tIsing, spinA: 0, spinB: 0, addHermitian: true });
+            hoppings.push({ a: 0, b: 0, R, re: 0, im: +tIsing, spinA: 1, spinB: 1, addHermitian: true });
+          });
         }
 
         const basePert = (extra && extra.perturbations) || {};
@@ -871,15 +885,16 @@
       subVariantKey: "material",
       subVariants: Object.entries(MA2Z4_PRESETS).map(([k, v]) => ({ id: k, label: v.label })),
       params: [
-        { key: "material",  label: "MA₂Z₄ Variant",         type: "select", val: "MoSi2N4", options: Object.keys(MA2Z4_PRESETS) },
-        { key: "lambdaSoc", label: "Atomic SOC λ_SO (eV)",  min: 0.0,  max: 0.35, step: 0.005, val: 0.072 },
-        { key: "rashba",    label: "Janus Rashba α_R (eV)", min: 0.0,  max: 0.16, step: 0.005, val: 0.000 },
-        { key: "magZ",      label: "Zeeman / M_z (eV)",     min: -0.2, max: 0.2,  step: 0.005, val: 0.000 },
-        { key: "tScale",    label: "Hopping scale (×)",     min: 0.7,  max: 1.3,  step: 0.02,  val: 1.0 }
+        { key: "material",  label: "MA₂Z₄ Variant",           type: "select", val: "MoSi2N4", options: Object.keys(MA2Z4_PRESETS) },
+        { key: "lambdaSoc", label: "VBM SOC λ_SO (eV)",       min: 0.0,   max: 0.35,  step: 0.005, val: 0.072 },
+        { key: "deltaC",    label: "CBM Ising SOC Δ_c (eV)",  min: -0.08, max: 0.08,  step: 0.002, val: -0.005 },
+        { key: "rashba",    label: "Janus Rashba t_R (eV)",   min: 0.0,   max: 0.06,  step: 0.002, val: 0.000 },
+        { key: "magZ",      label: "Zeeman / M_z (eV)",       min: -0.2,  max: 0.2,   step: 0.005, val: 0.000 },
+        { key: "tScale",    label: "Hopping scale (×)",       min: 0.7,   max: 1.3,   step: 0.02,  val: 1.0 }
       ],
       onVariantChange(variantId, paramObj) {
         const m = MA2Z4_PRESETS[variantId];
-        if (m) { paramObj.lambdaSoc = m.lambdaSoc; paramObj.rashba = m.rashba; }
+        if (m) { paramObj.lambdaSoc = m.lambdaSoc; paramObj.deltaC = m.deltaC ?? 0; paramObj.rashba = m.rashba; }
       },
       build(p, extra) {
         const mk = p.material || "MoSi2N4";
@@ -909,6 +924,14 @@
         };
         addC3(NN_R, [[m.t0, m.t1, m.t2], [-m.t1, m.t11, m.t12], [m.t2, -m.t12, m.t22]]);
         addC3(NNN_R, [[m.r0, 0, m.r1], [0, m.r11, 0], [m.r2, 0, m.r22]]);
+        const deltaCVal = (p.deltaC != null && Number.isFinite(Number(p.deltaC))) ? Number(p.deltaC) : (m.deltaC || 0);
+        if (Math.abs(deltaCVal) > 1e-9) {
+          const tIsing = -deltaCVal / (6 * s3);
+          NN_R.forEach(R => {
+            hoppings.push({ a: 0, b: 0, R, re: 0, im: -tIsing, spinA: 0, spinB: 0, addHermitian: true });
+            hoppings.push({ a: 0, b: 0, R, re: 0, im: +tIsing, spinA: 1, spinB: 1, addHermitian: true });
+          });
+        }
         const basePert = (extra && extra.perturbations) || {};
         return {
           dim: 2,
