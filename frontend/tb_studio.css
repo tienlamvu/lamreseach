@@ -557,6 +557,12 @@
   min-width: 0;
 }
 
+#tab-tight-binding .vaspan-plot-grid-2 .tb-card-slider-row label,
+#tab-tight-binding .vaspan-plot-grid-2 .tb-card-slider-row button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 #tab-tight-binding .vaspan-plot-grid-2 .tb-readout-strip {
   margin-top: auto;
   min-height: 34px;

@@ -5,7 +5,7 @@
 // Optical Conductivity / Circular Dichroism, and DFT-to-TB Parameter Fitting.
 // ============================================================================
 
-importScripts("tb_physics_core.js?v=441", "tb_models.js?v=441");
+importScripts("tb_physics_core.js?v=442", "tb_models.js?v=441");
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};
@@ -28,11 +28,14 @@ self.onmessage = function (ev) {
     } else if (type === "inspect_hk") {
       result = self.TB_PHYSICS.inspectMatrixAtK(spec, kf || [0, 0, 0]);
     } else if (type === "solve_topology") {
-      result = self.TB_PHYSICS.computeTopology(spec, topoOpts || {});
+      const emitAux = (progress) => self.postMessage({ id, type: "aux_progress", progress });
+      result = self.TB_PHYSICS.computeTopology(spec, Object.assign({}, topoOpts || {}, { onProgress: emitAux }));
     } else if (type === "solve_ribbon") {
-      result = self.TB_PHYSICS.computeRibbon(spec, ribbonOpts || {});
+      const emitAux = (progress) => self.postMessage({ id, type: "aux_progress", progress });
+      result = self.TB_PHYSICS.computeRibbon(spec, Object.assign({}, ribbonOpts || {}, { onProgress: emitAux }));
     } else if (type === "solve_optics") {
-      result = self.TB_PHYSICS.computeOptics(spec, opticsOpts || {});
+      const emitAux = (progress) => self.postMessage({ id, type: "aux_progress", progress });
+      result = self.TB_PHYSICS.computeOptics(spec, Object.assign({}, opticsOpts || {}, { onProgress: emitAux }));
     } else if (type === "validate_model") {
       result = self.TB_PHYSICS.computeValidationScorecard(spec, validateOpts || { kPath });
     } else if (type === "run_fit") {

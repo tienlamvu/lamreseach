@@ -92,6 +92,7 @@
     fitResult: null,   // { initialRmseMeV, finalRmseMeV, energyShift, evalCount, fittedParams, history, fittedBands }
     fitBusy: false,
     fitProgress: null, // live worker progress telemetry { phase, phaseLabel, detail, pct, evalCount, estTotalEvals, initialRmseMeV, bestRmseMeV, bestParams, history, elapsedMs, etaMs }
+    auxProgress: null, // live worker progress telemetry for Topology / Ribbon / Optics { job, phaseLabel, detail, pct, elapsedMs, etaMs }
     _activeFitOpts: null,
     fitOpts: { autoShift: true, eMin: -3.0, eMax: 3.5, maxIter: 180, bandScope: "frontier", algorithm: "de_hybrid", gapWeight: 2.5, crossingAware: true, selectedKeys: {} },
     validation: null,
@@ -215,7 +216,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=441");
+      _worker = new Worker("tb_worker.js?v=442");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -241,13 +242,19 @@
       updateFitProgressUI();
       return;
     }
+    if (msg.type === "aux_progress") {
+      if (msg.id !== _auxReqId) return;
+      STATE.auxProgress = msg.progress || null;
+      updateAuxProgressUI(msg.progress?.job || "");
+      return;
+    }
     const isAux = msg.type === "solve_topology" || msg.type === "solve_ribbon" || msg.type === "solve_optics" || msg.type === "run_fit" || msg.type === "eval_fitted_snapshot" || msg.type === "validate_model";
     if (isAux) {
       if (msg.id !== _auxReqId) return;
       STATE.lastElapsedMs = msg.elapsedMs || 0;
-      if (msg.type === "solve_topology") STATE.topoBusy = false;
-      if (msg.type === "solve_ribbon") STATE.ribbonBusy = false;
-      if (msg.type === "solve_optics") STATE.opticsBusy = false;
+      if (msg.type === "solve_topology") { STATE.topoBusy = false; STATE.auxProgress = null; updateAuxProgressUI("topology"); }
+      if (msg.type === "solve_ribbon") { STATE.ribbonBusy = false; STATE.auxProgress = null; updateAuxProgressUI("ribbon"); }
+      if (msg.type === "solve_optics") { STATE.opticsBusy = false; STATE.auxProgress = null; updateAuxProgressUI("optics"); }
       if (msg.type === "run_fit") { STATE.fitBusy = false; STATE.fitProgress = null; }
       if (msg.type === "validate_model") STATE.validationBusy = false;
       if (!msg.ok) {
@@ -437,8 +444,85 @@
     }
   }
 
+  // ---- Unified Live Progress & Cancellation Helpers for Topology / Ribbon / Optics ----
+  function buildAuxProgressBannerHtml(prefix, busy) {
+    return `
+      <div id="tb-${prefix}-progress-box" class="tb-fit-progress-box tb-aux-progress-box" style="display:${busy ? "block" : "none"};">
+        <div class="tb-fit-prog-top">
+          <span class="tb-fit-prog-dot"></span>
+          <strong id="tb-${prefix}-prog-phase" class="tb-fit-prog-phase">Computing in Web Worker...</strong>
+          <span id="tb-${prefix}-prog-detail" class="tb-fit-prog-detail"></span>
+          <span id="tb-${prefix}-prog-time" class="tb-fit-prog-time tb-mono"></span>
+          <button type="button" class="btn btn-outline btn-sm tb-btn-stop" id="tb-${prefix}-prog-stop" title="Cancel active Web Worker computation">⏹ Cancel</button>
+        </div>
+        <div class="tb-fit-prog-bar-row">
+          <div class="tb-fit-prog-bar-wrap"><div id="tb-${prefix}-prog-fill" class="tb-fit-prog-bar-fill" style="width:3%;"></div></div>
+          <span id="tb-${prefix}-prog-pct" class="tb-fit-prog-pct tb-mono">3%</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function updateAuxProgressUI(job) {
+    const map = {
+      topology: { prefix: "topo", busy: STATE.topoBusy, stId: "tb-topo-status" },
+      ribbon:   { prefix: "rib",  busy: STATE.ribbonBusy, stId: "tb-rib-status" },
+      optics:   { prefix: "opt",  busy: STATE.opticsBusy, stId: "tb-opt-status" }
+    };
+    const cfg = map[job];
+    if (!cfg) return;
+    const box = document.getElementById(`tb-${cfg.prefix}-progress-box`);
+    const p = STATE.auxProgress && STATE.auxProgress.job === job ? STATE.auxProgress : null;
+    if (!cfg.busy) {
+      if (box) box.style.display = "none";
+      return;
+    }
+    if (box) {
+      box.style.display = "block";
+      const pct = Math.max(1, Math.min(99, Math.round(p?.pct || 3)));
+      const phaseEl = document.getElementById(`tb-${cfg.prefix}-prog-phase`);
+      const detailEl = document.getElementById(`tb-${cfg.prefix}-prog-detail`);
+      const timeEl = document.getElementById(`tb-${cfg.prefix}-prog-time`);
+      const fillEl = document.getElementById(`tb-${cfg.prefix}-prog-fill`);
+      const pctEl = document.getElementById(`tb-${cfg.prefix}-prog-pct`);
+      if (phaseEl) phaseEl.textContent = p?.phaseLabel || "Computing in Web Worker...";
+      if (detailEl) detailEl.textContent = p?.detail || "";
+      if (timeEl) {
+        const etaPart = p?.etaMs != null ? ` · ETA ~${fmtDurationMs(p.etaMs)}` : "";
+        timeEl.textContent = p ? `Elapsed ${fmtDurationMs(p.elapsedMs || 0)}${etaPart}` : "";
+      }
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (pctEl) pctEl.textContent = `${pct}%`;
+    }
+    const stEl = document.getElementById(cfg.stId);
+    if (stEl && p) stEl.textContent = `${p.pct || 0}% · ${p.phaseLabel}`;
+  }
+
+  function cancelAuxJob(job) {
+    if (_worker) {
+      try { _worker.terminate(); } catch (_) {}
+      _worker = null;
+    }
+    ++_auxReqId;
+    STATE.topoBusy = false;
+    STATE.ribbonBusy = false;
+    STATE.opticsBusy = false;
+    STATE.auxProgress = null;
+    updateAuxProgressUI(job);
+    const labelMap = { topology: "Topology & Berry", ribbon: "Nanoribbon", optics: "Optical & CD" };
+    if (job === "topology") drawTopologyCanvases();
+    else if (job === "ribbon") drawRibbonCanvases();
+    else if (job === "optics") drawOpticsCanvases();
+    notify(`⏹ Cancelled ${labelMap[job] || "computation"} job.`, "info");
+  }
+
   // ---- Auxiliary Phase 2 & Phase 3 Web Worker Dispatchers ----
   function solveTopology() {
+    if ((STATE.topoBusy || STATE.ribbonBusy || STATE.opticsBusy || STATE.fitBusy) && _worker) {
+      try { _worker.terminate(); } catch (_) {}
+      _worker = null;
+      STATE.ribbonBusy = false; STATE.opticsBusy = false; STATE.fitBusy = false; STATE.fitProgress = null;
+    }
     const spec = buildActiveSpec();
     const topoOpts = {
       nOcc: STATE.topoOpts.nOcc,
@@ -448,8 +532,10 @@
       kPath: STATE.kPath
     };
     STATE.topoBusy = true;
+    STATE.auxProgress = { job: "topology", phaseLabel: "Starting FHS Chern & Kubo Berry solver...", detail: "", pct: 3, elapsedMs: 0, etaMs: null };
+    updateAuxProgressUI("topology");
     const stEl = document.getElementById("tb-topo-status");
-    if (stEl) stEl.textContent = "Computing Fukui–Hatsugai–Suzuki Chern & Berry curvature...";
+    if (stEl) stEl.textContent = "Computing FHS & Berry...";
     const id = ++_auxReqId;
     const w = ensureWorker();
     if (w) {
@@ -460,20 +546,27 @@
           const t0 = performance.now();
           STATE.topo = global.TB_PHYSICS.computeTopology(spec, topoOpts);
           STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
-          STATE.topoBusy = false;
+          STATE.topoBusy = false; STATE.auxProgress = null; updateAuxProgressUI("topology");
           if (STATE.activeSubTab === "topology") drawTopologyCanvases();
           renderKpis();
-        } catch (err) { STATE.topoBusy = false; STATE.lastError = err.message; renderKpis(); }
+        } catch (err) { STATE.topoBusy = false; STATE.auxProgress = null; updateAuxProgressUI("topology"); STATE.lastError = err.message; renderKpis(); }
       }, 10);
     }
   }
 
   function solveRibbon(pickOverride = null) {
+    if ((STATE.topoBusy || STATE.ribbonBusy || STATE.opticsBusy || STATE.fitBusy) && _worker) {
+      try { _worker.terminate(); } catch (_) {}
+      _worker = null;
+      STATE.topoBusy = false; STATE.opticsBusy = false; STATE.fitBusy = false; STATE.fitProgress = null;
+    }
     const spec = buildActiveSpec();
     const ribbonOpts = Object.assign({}, STATE.ribbonOpts, pickOverride || {});
     STATE.ribbonBusy = true;
+    STATE.auxProgress = { job: "ribbon", phaseLabel: "Diagonalizing open-boundary nanoribbon...", detail: "", pct: 3, elapsedMs: 0, etaMs: null };
+    updateAuxProgressUI("ribbon");
     const stEl = document.getElementById("tb-rib-status");
-    if (stEl) stEl.textContent = "Diagonalizing open-boundary nanoribbon / slab...";
+    if (stEl) stEl.textContent = "Diagonalizing ribbon...";
     const id = ++_auxReqId;
     const w = ensureWorker();
     if (w) {
@@ -484,26 +577,34 @@
           const t0 = performance.now();
           STATE.ribbon = global.TB_PHYSICS.computeRibbon(spec, ribbonOpts);
           STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
-          STATE.ribbonBusy = false;
+          STATE.ribbonBusy = false; STATE.auxProgress = null; updateAuxProgressUI("ribbon");
           if (STATE.activeSubTab === "ribbon") drawRibbonCanvases();
           renderKpis();
-        } catch (err) { STATE.ribbonBusy = false; STATE.lastError = err.message; renderKpis(); }
+        } catch (err) { STATE.ribbonBusy = false; STATE.auxProgress = null; updateAuxProgressUI("ribbon"); STATE.lastError = err.message; renderKpis(); }
       }, 10);
     }
   }
 
   function solveOptics() {
+    if ((STATE.topoBusy || STATE.ribbonBusy || STATE.opticsBusy || STATE.fitBusy) && _worker) {
+      try { _worker.terminate(); } catch (_) {}
+      _worker = null;
+      STATE.topoBusy = false; STATE.ribbonBusy = false; STATE.fitBusy = false; STATE.fitProgress = null;
+    }
     const spec = buildActiveSpec();
+    const efEst = STATE.dos ? STATE.dos.eFermi : (STATE.bands?.summary?.eFermi ?? null);
     const opticsOpts = {
       nk: STATE.opticsOpts.nk,
       gamma: STATE.opticsOpts.gamma,
       wMax: STATE.opticsOpts.wMax,
       nMap: STATE.opticsOpts.nMap,
-      eFermi: STATE.dos ? STATE.dos.eFermi : 0.0
+      eFermi: efEst
     };
     STATE.opticsBusy = true;
+    STATE.auxProgress = { job: "optics", phaseLabel: "Integrating Kubo–Greenwood conductivity...", detail: "", pct: 3, elapsedMs: 0, etaMs: null };
+    updateAuxProgressUI("optics");
     const stEl = document.getElementById("tb-opt-status");
-    if (stEl) stEl.textContent = "Integrating Kubo–Greenwood optical conductivity & circular dichroism...";
+    if (stEl) stEl.textContent = "Integrating Kubo–Greenwood...";
     const id = ++_auxReqId;
     const w = ensureWorker();
     if (w) {
@@ -514,10 +615,10 @@
           const t0 = performance.now();
           STATE.optics = global.TB_PHYSICS.computeOptics(spec, opticsOpts);
           STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
-          STATE.opticsBusy = false;
+          STATE.opticsBusy = false; STATE.auxProgress = null; updateAuxProgressUI("optics");
           if (STATE.activeSubTab === "optics") drawOpticsCanvases();
           renderKpis();
-        } catch (err) { STATE.opticsBusy = false; STATE.lastError = err.message; renderKpis(); }
+        } catch (err) { STATE.opticsBusy = false; STATE.auxProgress = null; updateAuxProgressUI("optics"); STATE.lastError = err.message; renderKpis(); }
       }, 10);
     }
   }
@@ -914,10 +1015,14 @@
 
       const wantSurface = Boolean(opts.includeAll || STATE.activeSubTab === "surf_dos");
       const wantDos = Boolean(opts.includeAll || STATE.activeSubTab === "surf_dos" || (STATE.activeSubTab === "bands" && STATE.splitDos) || !STATE.dos);
-      const surfaceOpts = wantSurface ? { nGrid: STATE.compiled.N >= 16 ? Math.min(26, STATE.surfNGrid) : STATE.surfNGrid, bandIdx: STATE.surfBandIdx } : null;
+      const surfaceOpts = wantSurface ? {
+        nGrid: STATE.compiled.N >= 48 ? Math.min(20, STATE.surfNGrid) : (STATE.compiled.N >= 16 ? Math.min(26, STATE.surfNGrid) : STATE.surfNGrid),
+        bandIdx: STATE.surfBandIdx,
+        showSpin: Boolean(STATE.surfShowSpin)
+      } : null;
       const dosMeshEff = STATE.compiled.dim === 1 ? 180
         : STATE.compiled.dim === 3 ? Math.min(14, STATE.dosMesh)
-        : (STATE.compiled.N >= 16 ? Math.min(18, STATE.dosMesh) : STATE.dosMesh);
+        : (STATE.compiled.N >= 48 ? Math.min(14, STATE.dosMesh) : (STATE.compiled.N >= 16 ? Math.min(18, STATE.dosMesh) : STATE.dosMesh));
       const dosOpts = wantDos ? {
         mesh: dosMeshEff,
         sigma: STATE.dosSigma,
@@ -3438,12 +3543,14 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-berry-map'); TB_PLOTS.resetZoom('tb-canvas-hall');">↺ Reset Both Zooms</button>
         </div>
       </div>
+      ${buildAuxProgressBannerHtml("topo", STATE.topoBusy)}
       <div class="vaspan-plot-grid-2">
         ${mapCard}
         ${hallCard}
       </div>
     `;
 
+    document.getElementById("tb-topo-prog-stop")?.addEventListener("click", () => cancelAuxJob("topology"));
     document.getElementById("tb-topo-nocc")?.addEventListener("change", e => { STATE.topoOpts.nOcc = parseInt(e.target.value, 10) || 1; solveTopology(); });
     document.getElementById("tb-topo-nk")?.addEventListener("change", e => { STATE.topoOpts.nk = parseInt(e.target.value, 10) || 24; solveTopology(); });
     document.getElementById("tb-topo-eta")?.addEventListener("change", e => { STATE.topoOpts.eta = Math.max(0.002, parseFloat(e.target.value) || 0.015); solveTopology(); });
@@ -3465,9 +3572,13 @@
     const strip = document.getElementById("tb-topo-metric-strip");
     if (strip) {
       const cInt = Math.round(t.chernTotal);
-      const isTopo = Math.abs(t.chernTotal) > 0.5;
+      const isGapped = t.isGappedOcc !== false;
+      const isTopo = isGapped && Math.abs(t.chernTotal) > 0.5;
+      const chernDisp = !isGapped
+        ? `Metallic (gapless)`
+        : `${t.chernTotal >= 0 ? "+" : ""}${t.chernTotal.toFixed(3)} ${isTopo ? `(C=${cInt})` : "(Trivial)"}`;
       strip.innerHTML = `
-        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Chern Number C (FHS)</div><div class="vaspan-metric-val" style="color:${isTopo ? "#0f766e" : "#334155"};">${t.chernTotal >= 0 ? "+" : ""}${t.chernTotal.toFixed(3)} ${isTopo ? `(C=${cInt})` : "(Trivial)"}</div></div>
+        <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Chern Number C (FHS)</div><div class="vaspan-metric-val" style="color:${isTopo ? "#0f766e" : (!isGapped ? "#b45309" : "#334155")};">${chernDisp}</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Kubo Integral C<sub>Kubo</sub></div><div class="vaspan-metric-val">${t.chernKubo >= 0 ? "+" : ""}${t.chernKubo.toFixed(3)}</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Valley Flux C<sub>K</sub> / C<sub>K'</sub></div><div class="vaspan-metric-val">${t.valleyChernPos >= 0 ? "+" : ""}${t.valleyChernPos.toFixed(2)} / ${t.valleyChernNeg >= 0 ? "+" : ""}${t.valleyChernNeg.toFixed(2)}</div></div>
         <div class="vaspan-metric-pill"><div class="vaspan-metric-lbl">Peak |Ω|<sub>max</sub></div><div class="vaspan-metric-val">${t.omAbsMax.toFixed(2)} Å<sup>2</sup></div></div>
@@ -3477,7 +3588,9 @@
     }
     const cbEl = document.getElementById("tb-topo-chern-bands");
     if (cbEl && t.chernPerBand) {
-      cbEl.innerHTML = `C<sub>n</sub> = [${t.chernPerBand.slice(0, 6).map(v => Math.abs(v) < 0.01 ? "0" : v.toFixed(1)).join(", ")}]`;
+      const fmtC = v => v == null ? "—" : (Math.abs(v) < 0.02 ? "0" : String(Math.round(v)));
+      cbEl.title = "Single-band FHS Chern numbers (— indicates bands crossing/entangled with neighbors)";
+      cbEl.innerHTML = `C<sub>n</sub> = [${t.chernPerBand.slice(0, 6).map(fmtC).join(", ")}]`;
     }
     if (document.getElementById("tb-canvas-berry-map")) {
       global.TB_PLOTS.renderBerryMap2D("tb-canvas-berry-map", t, {
@@ -3488,7 +3601,7 @@
     if (document.getElementById("tb-canvas-hall")) {
       global.TB_PLOTS.renderHallOrBerryPathPlot("tb-canvas-hall", t, {
         mode: STATE.topoOpts.rightMode,
-        eFermi: STATE.dos?.eFermi
+        eFermi: STATE.dos?.eFermi ?? STATE.bands?.summary?.eFermi
       });
     }
   }
@@ -3499,8 +3612,12 @@
   function renderRibbonTab(stage) {
     const dim = STATE.compiled?.dim || 2;
     const N = STATE.compiled?.N || 2;
-    const maxSafeW = Math.max(6, Math.min(40, Math.floor(84 / Math.max(1, N))));
+    const sbMode = STATE.compiled?.spinBlockMode;
+    const effBlockN = (sbMode === "degenerate" || sbMode === "decoupled") ? (STATE.compiled?.nOrb || N) : N;
+    const maxSafeW = Math.max(2, Math.min(40, Math.floor(144 / Math.max(1, effBlockN))));
+    const minSafeW = Math.min(4, maxSafeW);
     if (STATE.ribbonOpts.width > maxSafeW) STATE.ribbonOpts.width = maxSafeW;
+    if (STATE.ribbonOpts.width < minSafeW) STATE.ribbonOpts.width = minSafeW;
 
     const ribCard = buildPlotCard(
       "tb-canvas-ribbon",
@@ -3533,7 +3650,7 @@
           ` : `<span style="font-size:12px;font-weight:700;color:#0f766e;">1D Finite Open-Boundary Chain</span>`}
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:#475569;">
             Width W=<strong class="tb-mono" id="tb-rib-wval">${STATE.ribbonOpts.width}</strong>:
-            <input type="range" class="tb-range" id="tb-rib-wrng" style="width:92px;" min="6" max="${maxSafeW}" step="1" value="${STATE.ribbonOpts.width}" />
+            <input type="range" class="tb-range" id="tb-rib-wrng" style="width:92px;" min="${minSafeW}" max="${maxSafeW}" step="1" value="${STATE.ribbonOpts.width}" />
           </label>
           <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#475569;">
             V<sub>top</sub>:
@@ -3549,12 +3666,14 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-ribbon'); TB_PLOTS.resetZoom('tb-canvas-edge-prof');">↺ Reset Both Zooms</button>
         </div>
       </div>
+      ${buildAuxProgressBannerHtml("rib", STATE.ribbonBusy)}
       <div class="vaspan-plot-grid-2">
         ${ribCard}
         ${profCard}
       </div>
     `;
 
+    document.getElementById("tb-rib-prog-stop")?.addEventListener("click", () => cancelAuxJob("ribbon"));
     document.getElementById("tb-rib-zz")?.addEventListener("click", () => { STATE.ribbonOpts.edgeType = "zigzag"; renderRibbonTab(stage); solveRibbon(); });
     document.getElementById("tb-rib-ac")?.addEventListener("click", () => { STATE.ribbonOpts.edgeType = "armchair"; renderRibbonTab(stage); solveRibbon(); });
     document.getElementById("tb-rib-wrng")?.addEventListener("input", e => {
@@ -3620,7 +3739,7 @@
         : `Band ${r.highlight.band + 1} at k∥a = ${fmt(r.highlight.kPar, 2)} rad · E = ${fmt(hlE, 4)} eV · Edge = ${((hlW || 0) * 100).toFixed(1)}%`;
     }
     if (document.getElementById("tb-canvas-ribbon")) {
-      global.TB_PLOTS.renderRibbonPlot("tb-canvas-ribbon", r, { eFermi: STATE.dos?.eFermi, onPickState: pickRibbonStateAt });
+      global.TB_PLOTS.renderRibbonPlot("tb-canvas-ribbon", r, { eFermi: STATE.dos?.eFermi ?? STATE.bands?.summary?.eFermi, onPickState: pickRibbonStateAt });
     }
     if (document.getElementById("tb-canvas-edge-prof")) {
       global.TB_PLOTS.renderEdgeProfilePlot("tb-canvas-edge-prof", r, {});
@@ -3681,12 +3800,14 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="TB_PLOTS.resetZoom('tb-canvas-optics'); TB_PLOTS.resetZoom('tb-canvas-cd-map');">↺ Reset Both Zooms</button>
         </div>
       </div>
+      ${buildAuxProgressBannerHtml("opt", STATE.opticsBusy)}
       <div class="vaspan-plot-grid-2">
         ${specCard}
         ${cdCard}
       </div>
     `;
 
+    document.getElementById("tb-opt-prog-stop")?.addEventListener("click", () => cancelAuxJob("optics"));
     document.getElementById("tb-opt-lin")?.addEventListener("click", () => { STATE.opticsOpts.mode = "linear"; renderOpticsTab(stage); drawOpticsCanvases(); });
     document.getElementById("tb-opt-circ")?.addEventListener("click", () => { STATE.opticsOpts.mode = "circular"; renderOpticsTab(stage); drawOpticsCanvases(); });
     document.getElementById("tb-opt-jdos")?.addEventListener("click", () => { STATE.opticsOpts.mode = "jdos"; renderOpticsTab(stage); drawOpticsCanvases(); });
