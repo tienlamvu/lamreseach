@@ -5,7 +5,7 @@
 // Optical Conductivity / Circular Dichroism, and DFT-to-TB Parameter Fitting.
 // ============================================================================
 
-importScripts("tb_physics_core.js?v=439", "tb_models.js?v=440");
+importScripts("tb_physics_core.js?v=441", "tb_models.js?v=441");
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};
@@ -37,7 +37,11 @@ self.onmessage = function (ev) {
       result = self.TB_PHYSICS.computeValidationScorecard(spec, validateOpts || { kPath });
     } else if (type === "run_fit") {
       const { modelId, baseParams, extraPert, customModel, fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter, algorithm, gapWeight, crossingAware } = fitOpts || {};
+      const fastCustomBuilder = (modelId === "custom_crystal" && customModel && customModel.struct && self.TB_MODELS.createFastCustomFitBuilder)
+        ? self.TB_MODELS.createFastCustomFitBuilder(customModel, extraPert || {})
+        : null;
       const buildSpecFn = (candMap) => {
+        if (fastCustomBuilder) return fastCustomBuilder(candMap);
         if (modelId === "custom_crystal" && customModel && customModel.struct) {
           const skScale = candMap.skScale != null ? candMap.skScale : (customModel.skScale || 1.0);
           const channelScales = Object.assign({ pp: 1, pd: 1, dd: 1 }, customModel.channelScales || {});
@@ -64,8 +68,27 @@ self.onmessage = function (ev) {
         const merged = Object.assign({}, baseParams || {}, candMap);
         return m.build(merged, extraPert || {});
       };
+      const emitFitProgress = (progress) => {
+        self.postMessage({ id, type: "fit_progress", progress });
+      };
       const fitRes = self.TB_PHYSICS.runParameterFit(buildSpecFn, {
-        fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter, algorithm, gapWeight, crossingAware
+        fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter, algorithm, gapWeight, crossingAware,
+        onProgress: emitFitProgress
+      });
+      emitFitProgress({
+        phase: "finalize",
+        phaseLabel: "Rendering full fitted Band Structure & DOS...",
+        detail: `${fitRes.matrixDesc || ""} · Full path`,
+        pct: 98,
+        evalCount: fitRes.evalCount,
+        estTotalEvals: fitRes.evalCount,
+        initialRmseMeV: fitRes.initialRmseMeV,
+        bestRmseMeV: fitRes.finalRmseMeV,
+        bestShift: fitRes.energyShift,
+        bestParams: fitRes.fittedParams,
+        history: fitRes.history,
+        elapsedMs: Math.round(performance.now() - t0),
+        etaMs: 400
       });
       const fittedSpec = buildSpecFn(fitRes.fittedParams);
       const fittedBands = self.TB_PHYSICS.computeBandPath(fittedSpec, kPath, nPerSeg || 48);
@@ -73,6 +96,19 @@ self.onmessage = function (ev) {
         ? self.TB_PHYSICS.evalBandEnergiesAtFracKs(fittedSpec, refKsFrac).map(a => Array.from(a))
         : null;
       result = { ...fitRes, fittedBands, fittedOnRefKs };
+    } else if (type === "eval_fitted_snapshot") {
+      const { modelId, baseParams, extraPert, customModel, fittedParams, refKsFrac } = fitOpts || {};
+      const fastCustomBuilder = (modelId === "custom_crystal" && customModel && customModel.struct && self.TB_MODELS.createFastCustomFitBuilder)
+        ? self.TB_MODELS.createFastCustomFitBuilder(customModel, extraPert || {})
+        : null;
+      const fittedSpec = fastCustomBuilder
+        ? fastCustomBuilder(fittedParams || {})
+        : self.TB_MODELS.getModelById(modelId).build(Object.assign({}, baseParams || {}, fittedParams || {}), extraPert || {});
+      const fittedBands = self.TB_PHYSICS.computeBandPath(fittedSpec, kPath, nPerSeg || 48);
+      const fittedOnRefKs = Array.isArray(refKsFrac) && refKsFrac.length
+        ? self.TB_PHYSICS.evalBandEnergiesAtFracKs(fittedSpec, refKsFrac).map(a => Array.from(a))
+        : null;
+      result = { fittedBands, fittedOnRefKs };
     } else {
       throw new Error(`Unknown TB worker job type: ${type}`);
     }

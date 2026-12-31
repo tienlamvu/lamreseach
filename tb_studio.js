@@ -91,6 +91,8 @@
     fitRef: null,      // { source, label, kDist, ksFrac, refBands: [{tbBandIdx, energies}] }
     fitResult: null,   // { initialRmseMeV, finalRmseMeV, energyShift, evalCount, fittedParams, history, fittedBands }
     fitBusy: false,
+    fitProgress: null, // live worker progress telemetry { phase, phaseLabel, detail, pct, evalCount, estTotalEvals, initialRmseMeV, bestRmseMeV, bestParams, history, elapsedMs, etaMs }
+    _activeFitOpts: null,
     fitOpts: { autoShift: true, eMin: -3.0, eMax: 3.5, maxIter: 180, bandScope: "frontier", algorithm: "de_hybrid", gapWeight: 2.5, crossingAware: true, selectedKeys: {} },
     validation: null,
     validationBusy: false,
@@ -213,7 +215,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=440");
+      _worker = new Worker("tb_worker.js?v=441");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -233,17 +235,24 @@
 
   function handleWorkerMessage(ev) {
     const msg = ev.data || {};
-    const isAux = msg.type === "solve_topology" || msg.type === "solve_ribbon" || msg.type === "solve_optics" || msg.type === "run_fit" || msg.type === "validate_model";
+    if (msg.type === "fit_progress") {
+      if (msg.id !== _auxReqId || !STATE.fitBusy) return;
+      STATE.fitProgress = msg.progress || null;
+      updateFitProgressUI();
+      return;
+    }
+    const isAux = msg.type === "solve_topology" || msg.type === "solve_ribbon" || msg.type === "solve_optics" || msg.type === "run_fit" || msg.type === "eval_fitted_snapshot" || msg.type === "validate_model";
     if (isAux) {
       if (msg.id !== _auxReqId) return;
       STATE.lastElapsedMs = msg.elapsedMs || 0;
       if (msg.type === "solve_topology") STATE.topoBusy = false;
       if (msg.type === "solve_ribbon") STATE.ribbonBusy = false;
       if (msg.type === "solve_optics") STATE.opticsBusy = false;
-      if (msg.type === "run_fit") STATE.fitBusy = false;
+      if (msg.type === "run_fit") { STATE.fitBusy = false; STATE.fitProgress = null; }
       if (msg.type === "validate_model") STATE.validationBusy = false;
       if (!msg.ok) {
         STATE.lastError = msg.error || "Solver error";
+        if (msg.type === "run_fit") updateFitProgressUI();
         notify(`Tight-Binding solver notice: ${STATE.lastError}`, "error");
         updateTelemetryAndViews();
         return;
@@ -262,15 +271,23 @@
         STATE.validation = msg.result;
         renderValidationScorecardBox();
         notify(`🔬 4-Pillar Validation complete: ${msg.result.scorePct}% (${msg.result.passCount}/${msg.result.totalCount} checks passed).`, msg.result.scorePct >= 80 ? "success" : "info");
+      } else if (msg.type === "eval_fitted_snapshot") {
+        if (STATE.fitResult && msg.result) {
+          STATE.fitResult.fittedBands = msg.result.fittedBands;
+          STATE.fitResult.fittedOnRefKs = msg.result.fittedOnRefKs;
+        }
+        if (STATE.activeSubTab === "fit") drawFitCanvases();
       } else if (msg.type === "run_fit") {
         STATE.fitResult = msg.result;
+        updateFitProgressUI();
         const shouldAutoApply = Boolean(STATE._autoApplyNextFit && msg.result.finalRmseMeV < msg.result.initialRmseMeV);
         STATE._autoApplyNextFit = false;
         if (shouldAutoApply) {
           applyFittedParamsToActiveModel(false);
         }
         if (STATE.activeSubTab === "fit") drawFitCanvases();
-        notify(`🎯 Fit converged (${msg.result.algorithmUsed || "Hybrid"}): RMSE ${msg.result.initialRmseMeV.toFixed(1)} → ${msg.result.finalRmseMeV.toFixed(2)} meV (${msg.result.evalCount} evals)${shouldAutoApply ? " — applied to all tabs!" : "."}`, "success");
+        const secStr = msg.elapsedMs ? ` in ${(msg.elapsedMs / 1000).toFixed(1)}s` : "";
+        notify(`🎯 Fit converged (${msg.result.algorithmUsed || "Hybrid"})${secStr}: RMSE ${msg.result.initialRmseMeV.toFixed(1)} → ${msg.result.finalRmseMeV.toFixed(2)} meV (${msg.result.evalCount} evals)${shouldAutoApply ? " — applied to all tabs!" : "."}`, "success");
       }
       renderKpis();
       return;
@@ -352,6 +369,13 @@
 
   function selectModel(modelId, customObj = null, opts = {}) {
     const M = global.TB_MODELS;
+    if (STATE.fitBusy && _worker) {
+      try { _worker.terminate(); } catch (_) {}
+      _worker = null;
+      ++_auxReqId;
+      STATE.fitBusy = false;
+      STATE.fitProgress = null;
+    }
     if (global.TB_PLOTS) global.TB_PLOTS.resetAllZooms();
     STATE.pickedPoint = null;
     STATE.surfContourE = null;
@@ -554,6 +578,141 @@
     }));
   }
 
+  function fmtDurationMs(ms) {
+    if (ms == null || !Number.isFinite(ms) || ms < 0) return "—";
+    if (ms < 1000) return `${Math.round(ms)} ms`;
+    const s = ms / 1000;
+    if (s < 60) return `${s.toFixed(1)}s`;
+    const m = Math.floor(s / 60);
+    const rem = Math.round(s - m * 60);
+    return `${m}m ${rem}s`;
+  }
+
+  function updateFitProgressUI() {
+    const box = document.getElementById("tb-fit-progress-box");
+    const runBtn = document.getElementById("tb-fit-run");
+    const stopBtn = document.getElementById("tb-fit-stop");
+    const stEl = document.getElementById("tb-fit-status");
+    const convHead = document.getElementById("tb-fit-conv-head");
+    const p = STATE.fitProgress;
+
+    if (runBtn) {
+      runBtn.disabled = Boolean(STATE.fitBusy);
+      runBtn.textContent = STATE.fitBusy ? "⏳ Fitting..." : "🚀 Run Fit";
+    }
+    if (!STATE.fitBusy || !p) {
+      if (box) box.style.display = "none";
+      return;
+    }
+
+    if (box) {
+      box.style.display = "block";
+      const pct = Math.max(0, Math.min(100, Math.round(p.pct || 0)));
+      const phaseEl = document.getElementById("tb-fit-prog-phase");
+      const detailEl = document.getElementById("tb-fit-prog-detail");
+      const timeEl = document.getElementById("tb-fit-prog-time");
+      const fillEl = document.getElementById("tb-fit-prog-fill");
+      const pctEl = document.getElementById("tb-fit-prog-pct");
+      const evalEl = document.getElementById("tb-fit-prog-evals");
+      const rmseEl = document.getElementById("tb-fit-prog-rmse");
+
+      if (phaseEl) phaseEl.textContent = p.phaseLabel || "Optimizing Tight-Binding parameters...";
+      if (detailEl) detailEl.textContent = p.detail || "";
+      if (timeEl) {
+        const etaPart = p.etaMs != null ? ` · ETA ~${fmtDurationMs(p.etaMs)}` : "";
+        timeEl.textContent = `Elapsed ${fmtDurationMs(p.elapsedMs || 0)}${etaPart}`;
+      }
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      if (evalEl) evalEl.textContent = p.estTotalEvals ? `${p.evalCount || 0} / ~${p.estTotalEvals} evals` : `${p.evalCount || 0} evals`;
+      if (rmseEl) {
+        rmseEl.innerHTML = (p.initialRmseMeV != null && p.bestRmseMeV != null)
+          ? `RMSE: <strong>${p.initialRmseMeV.toFixed(1)} → ${p.bestRmseMeV.toFixed(2)} meV</strong>`
+          : "Evaluating baseline...";
+      }
+    }
+
+    if (stEl) {
+      stEl.textContent = (p.bestRmseMeV != null)
+        ? `${p.pct || 0}% · Live RMSE ${p.bestRmseMeV.toFixed(1)} meV`
+        : `${p.phaseLabel || "Optimizing..."}`;
+    }
+    if (convHead) {
+      convHead.innerHTML = `<strong>${esc(p.phaseLabel || "Optimizing...")}</strong>${p.bestShift != null ? ` · Shift ΔE = <strong>${p.bestShift >= 0 ? "+" : ""}${Number(p.bestShift).toFixed(3)} eV</strong>` : ""} · ${p.evalCount || 0} evals`;
+    }
+
+    // Stream live best parameters into the parameter table so user watches convergence in real time
+    if (p.bestParams && STATE.activeSubTab === "fit") {
+      const rows = document.querySelectorAll(".tb-fit-param-wrap tbody tr");
+      const specs = getFittableParamSpecs();
+      rows.forEach((tr, i) => {
+        const sp = specs[i];
+        if (sp && p.bestParams[sp.key] != null && tr.children[4]) {
+          tr.children[4].textContent = Number(p.bestParams[sp.key]).toFixed(4);
+        }
+      });
+    }
+
+    // Stream live RMSE convergence curve onto right canvas!
+    if (STATE.activeSubTab === "fit" && document.getElementById("tb-canvas-fit-conv")) {
+      global.TB_PLOTS.renderFitConvergencePlot("tb-canvas-fit-conv", {
+        isRunning: true,
+        pct: p.pct || 0,
+        phaseLabel: p.phaseLabel || "",
+        initialRmseMeV: p.initialRmseMeV ?? 0,
+        finalRmseMeV: p.bestRmseMeV ?? (p.initialRmseMeV ?? 0),
+        history: p.history || []
+      }, {});
+    }
+  }
+
+  function stopDftFitJob() {
+    if (!STATE.fitBusy) return;
+    const prog = STATE.fitProgress;
+    const lastOpts = STATE._activeFitOpts;
+    // Immediately terminate active Web Worker so CPU stops cleanly at once
+    if (_worker) {
+      try { _worker.terminate(); } catch (_) {}
+      _worker = null;
+    }
+    ++_auxReqId;
+    STATE.fitBusy = false;
+    STATE.fitProgress = null;
+    STATE._autoApplyNextFit = false;
+    updateFitProgressUI();
+
+    if (prog && prog.bestParams && Object.keys(prog.bestParams).length) {
+      STATE.fitResult = {
+        initialRmseMeV: prog.initialRmseMeV ?? 0,
+        finalRmseMeV: prog.bestRmseMeV ?? prog.initialRmseMeV ?? 0,
+        energyShift: prog.bestShift ?? 0,
+        evalCount: prog.evalCount || 0,
+        algorithmUsed: `Stopped at ${prog.pct || 0}% (Best Kept)`,
+        fittedParams: { ...prog.bestParams },
+        history: prog.history || [],
+        fittedBands: null,
+        fittedOnRefKs: null
+      };
+      if (STATE.activeSubTab === "fit") drawFitCanvases();
+      // Compute full-path band overlay for kept best params on a fresh Web Worker
+      const w = ensureWorker();
+      if (w && lastOpts) {
+        const snapId = ++_auxReqId;
+        w.postMessage({
+          id: snapId,
+          type: "eval_fitted_snapshot",
+          fitOpts: { ...lastOpts, fittedParams: STATE.fitResult.fittedParams },
+          kPath: STATE.kPath,
+          nPerSeg: STATE.nPerSeg
+        });
+      }
+      notify(`⏹ Fitting stopped at ${prog.pct || 0}% — kept best parameters (RMSE = ${Number(STATE.fitResult.finalRmseMeV).toFixed(2)} meV). Click 'Apply Fit' to use them across all tabs.`, "info");
+    } else {
+      if (STATE.activeSubTab === "fit") drawFitCanvases();
+      notify("⏹ DFT-to-TB fitting cancelled.", "info");
+    }
+  }
+
   function runDftFitJob() {
     if (!STATE.fitRef || !STATE.fitRef.refBands?.length) {
       notify("Load reference DFT bands first (Synthetic ±20% Benchmark, VaspAn, CastAn, or EIGENVAL/.bands/CSV).", "warning");
@@ -564,6 +723,11 @@
     if (!fitParams.length) {
       notify("Select at least 1 parameter checkbox to optimize.", "warning");
       return;
+    }
+    // If a previous fit is still running, abort its worker cleanly before launching a new one
+    if (STATE.fitBusy && _worker) {
+      try { _worker.terminate(); } catch (_) {}
+      _worker = null;
     }
     const extraPert = {
       gauge: STATE.pert.gauge,
@@ -599,7 +763,8 @@
         speciesBasis: STATE.customModel.speciesBasis,
         onsiteShift: STATE.customModel.onsiteShift,
         skScale: STATE.customModel.skScale,
-        channelScales: STATE.customModel.channelScales || { pp: 1, pd: 1, dd: 1 }
+        channelScales: STATE.customModel.channelScales || { pp: 1, pd: 1, dd: 1 },
+        recognition: STATE.customModel.recognition
       } : null,
       fitParams,
       refKsFrac: STATE.fitRef.ksFrac,
@@ -613,12 +778,33 @@
       crossingAware: STATE.fitOpts.crossingAware !== false
     };
 
-    STATE.fitBusy = true;
+    const comp = STATE.compiled;
+    const matLabel = comp
+      ? `${comp.N}×${comp.N} ${comp.spinful ? "Spinful" : "Spinless"}${comp.spinBlockMode === "degenerate" ? ` (1×${comp.nOrb} spin-deg)` : comp.spinBlockMode === "decoupled" ? ` (2×${comp.nOrb} decoupled)` : ""}`
+      : "";
     const algoLabel = fitOpts.algorithm === "de_only" ? "Differential Evolution Global"
       : fitOpts.algorithm === "local_fast" ? "Fast Nelder–Mead / Powell"
       : "Differential Evolution + Local Polish";
-    const stEl = document.getElementById("tb-fit-status");
-    if (stEl) stEl.textContent = `Running ${algoLabel} (${fitParams.length} params)...`;
+
+    STATE._activeFitOpts = fitOpts;
+    STATE.fitBusy = true;
+    STATE.fitProgress = {
+      phase: "init",
+      phaseLabel: `Initializing ${algoLabel} (${fitParams.length} params)...`,
+      detail: `${matLabel}${matLabel ? " · " : ""}${fitOpts.refKsFrac?.length || 0} DFT k-pts`,
+      pct: 2,
+      evalCount: 0,
+      estTotalEvals: 0,
+      initialRmseMeV: null,
+      bestRmseMeV: null,
+      bestShift: null,
+      bestParams: null,
+      history: [],
+      elapsedMs: 0,
+      etaMs: null
+    };
+    updateFitProgressUI();
+
     const id = ++_auxReqId;
     const w = ensureWorker();
     if (w) {
@@ -627,23 +813,11 @@
       setTimeout(() => {
         try {
           const t0 = performance.now();
+          const fastCustomBuilder = (STATE.modelId === "custom_crystal" && STATE.customModel?.struct && global.TB_MODELS.createFastCustomFitBuilder)
+            ? global.TB_MODELS.createFastCustomFitBuilder(STATE.customModel, extraPert)
+            : null;
           const buildSpecFn = (candMap) => {
-            if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
-              const skScale = candMap.skScale != null ? candMap.skScale : (STATE.customModel.skScale || 1.0);
-              const channelScales = Object.assign({ pp: 1.0, pd: 1.0, dd: 1.0 }, STATE.customModel.channelScales || {});
-              if (candMap.ppScale != null) channelScales.pp = candMap.ppScale;
-              if (candMap.pdScale != null) channelScales.pd = candMap.pdScale;
-              if (candMap.ddScale != null) channelScales.dd = candMap.ddScale;
-              const onsiteShift = Object.assign({}, STATE.customModel.onsiteShift || {});
-              Object.keys(candMap).forEach(k => { if (k.startsWith("onsite_")) onsiteShift[k.slice(7)] = candMap[k]; });
-              const built = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
-                cutoff: STATE.customModel.cutoff, shellMode: STATE.customModel.shellMode || "1nn",
-                overlapStrength: STATE.customModel.overlapStrength || 0,
-                basisMode: STATE.customModel.basisMode,
-                speciesBasis: STATE.customModel.speciesBasis, onsiteShift, skScale, channelScales
-              });
-              return Object.assign({}, built.spec, extraPert);
-            }
+            if (fastCustomBuilder) return fastCustomBuilder(candMap);
             const m = global.TB_MODELS.getModelById(STATE.modelId);
             return m.build(Object.assign({}, STATE.params, candMap), extraPert);
           };
@@ -657,9 +831,11 @@
           STATE.fitResult = { ...res, fittedBands, fittedOnRefKs };
           STATE.lastElapsedMs = Number((performance.now() - t0).toFixed(2));
           STATE.fitBusy = false;
+          STATE.fitProgress = null;
+          updateFitProgressUI();
           if (STATE.activeSubTab === "fit") drawFitCanvases();
           renderKpis();
-        } catch (err) { STATE.fitBusy = false; STATE.lastError = err.message; renderKpis(); }
+        } catch (err) { STATE.fitBusy = false; STATE.fitProgress = null; STATE.lastError = err.message; updateFitProgressUI(); renderKpis(); }
       }, 15);
     }
   }
@@ -3713,7 +3889,7 @@
       return r;
     };
     const x = wrap(kf[0]), y = wrap(kf[1]), z = wrap(kf[2]);
-    const tol = isEndpoint ? 0.032 : 0.020;
+    const tol = isEndpoint ? 0.038 : 0.020;
     const near = (a, b) => Math.abs(a - b) < tol;
     const zZero = (STATE.compiled?.dim === 2) || near(z, 0);
     if (near(x, 0) && near(y, 0) && zZero) return "Γ";
@@ -3852,17 +4028,18 @@
   function buildFitRefFromCastepBandsObj(bObj, label, latticeAng = null, extraMeta = {}) {
     if (!bObj || !Array.isArray(bObj.kpoints) || bObj.kpoints.length < 2) return null;
     const kptsRaw = bObj.kpoints.slice();
-    // CASTEP BS_KPOINT_PATH omits duplicating the closing Gamma=(0,0,0) when k#1 is already Gamma.
-    // If the final segment extrapolates in 1 equal step directly onto (0,0,0), close the loop cleanly!
+    // CASTEP BS_KPOINT_PATH often omits duplicating the closing k-point (e.g. Γ…Γ or M…M).
+    // If the final segment extrapolates in 1 equal step directly onto k#0 (modulo 1), close the loop cleanly!
     if (kptsRaw.length >= 3) {
       const k0 = kptsRaw[0].k || [0, 0, 0];
       const kn1 = kptsRaw[kptsRaw.length - 1].k || [0, 0, 0];
       const kn2 = kptsRaw[kptsRaw.length - 2].k || [0, 0, 0];
-      const isK0Gamma = Math.hypot(k0[0], k0[1], k0[2] || 0) < 1e-3;
       const pred = [2 * kn1[0] - kn2[0], 2 * kn1[1] - kn2[1], 2 * (kn1[2] || 0) - (kn2[2] || 0)];
       const stepNorm = Math.hypot(kn1[0] - kn2[0], kn1[1] - kn2[1], (kn1[2] || 0) - (kn2[2] || 0));
-      if (isK0Gamma && stepNorm > 1e-4 && Math.hypot(pred[0], pred[1], pred[2]) < 0.018) {
-        kptsRaw.push({ k: [0, 0, 0], w: kptsRaw[0].w || 1, e: kptsRaw[0].e });
+      const modDiff = (a, b) => { let d = (a - b) - Math.round(a - b); return d; };
+      const distToK0 = Math.hypot(modDiff(pred[0], k0[0]), modDiff(pred[1], k0[1]), modDiff(pred[2], k0[2] || 0));
+      if (stepNorm > 1e-4 && distToK0 < 0.025) {
+        kptsRaw.push({ k: [k0[0], k0[1], k0[2] || 0], w: kptsRaw[0].w || 1, e: kptsRaw[0].e });
       }
     }
     const ksFrac = kptsRaw.map(kp => [kp.k?.[0] || 0, kp.k?.[1] || 0, kp.k?.[2] || 0]);
@@ -4513,7 +4690,7 @@
       "(b) RMSE Convergence (meV)",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
-        <span>${fRes ? `${esc(fRes.algorithmUsed || "Hybrid")} · Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals` : "Global Differential Evolution + Local Powell/Nelder–Mead Polish (Web Worker)"}</span>
+        <span id="tb-fit-conv-head">${fRes ? `${esc(fRes.algorithmUsed || "Hybrid")} · Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals` : "Global Differential Evolution + Local Powell/Nelder–Mead Polish (Web Worker)"}</span>
       </div>`,
       `<div class="tb-readout-strip" id="tb-fit-summary-strip"><span>Target accuracy: &lt; 5 meV RMSE · High-symmetry &amp; Fermi-window weighted loss</span></div>`
     );
@@ -4552,16 +4729,32 @@
             <label class="castep-chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="tb-fit-autoshift" ${STATE.fitOpts.autoShift ? "checked" : ""} /> Auto E<sub>F</sub></label>
             <label class="castep-chk-lbl" style="font-size:11.5px;" title="Prevent artificial band swapping at crossings during fitting"><input type="checkbox" id="tb-fit-cross" ${STATE.fitOpts.crossingAware !== false ? "checked" : ""} /> Crossing-Safe</label>
             <label style="font-size:11.5px;font-weight:600;color:#475569;">Window:
-              <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:54px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:54px;" /> eV
+              <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:58px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:58px;" /> eV
             </label>
             <label style="font-size:11.5px;font-weight:600;color:#475569;">Iter:
-              <input type="number" id="tb-fit-iter" class="castep-input-sm tb-mono" value="${STATE.fitOpts.maxIter}" min="40" max="500" step="20" style="width:50px;" />
+              <input type="number" id="tb-fit-iter" class="castep-input-sm tb-mono" value="${STATE.fitOpts.maxIter}" min="40" max="500" step="20" style="width:52px;" />
             </label>
           </div>
           <div class="tb-ctrl-group">
-            <button type="button" class="btn btn-primary btn-sm" id="tb-fit-run">🚀 Run Fit</button>
+            <button type="button" class="btn btn-primary btn-sm" id="tb-fit-run" ${STATE.fitBusy ? "disabled" : ""}>${STATE.fitBusy ? "⏳ Fitting..." : "🚀 Run Fit"}</button>
             <button type="button" class="btn btn-teal btn-sm" id="tb-fit-apply" ${fRes ? "" : "disabled"}>✓ Apply Fit</button>
           </div>
+        </div>
+      </div>
+
+      <div id="tb-fit-progress-box" class="tb-fit-progress-box" style="display:${STATE.fitBusy ? "block" : "none"};">
+        <div class="tb-fit-prog-top">
+          <span class="tb-fit-prog-dot"></span>
+          <strong id="tb-fit-prog-phase" class="tb-fit-prog-phase">Initializing DFT-to-TB Optimizer...</strong>
+          <span id="tb-fit-prog-detail" class="tb-fit-prog-detail"></span>
+          <span id="tb-fit-prog-time" class="tb-fit-prog-time tb-mono"></span>
+          <button type="button" class="btn btn-outline btn-sm tb-btn-stop" id="tb-fit-prog-stop" title="Stop now and keep the best parameters found so far">⏹ Stop &amp; Keep Best</button>
+        </div>
+        <div class="tb-fit-prog-bar-row">
+          <div class="tb-fit-prog-bar-wrap"><div id="tb-fit-prog-fill" class="tb-fit-prog-bar-fill" style="width:2%;"></div></div>
+          <span id="tb-fit-prog-pct" class="tb-fit-prog-pct tb-mono">2%</span>
+          <span id="tb-fit-prog-evals" class="tb-fit-prog-evals tb-mono">0 evals</span>
+          <span id="tb-fit-prog-rmse" class="tb-fit-prog-rmse tb-mono">Evaluating baseline...</span>
         </div>
       </div>
 
@@ -4629,11 +4822,14 @@
     document.getElementById("tb-fit-emax")?.addEventListener("change", e => { STATE.fitOpts.eMax = parseFloat(e.target.value) || 3.5; drawFitCanvases(); });
     document.getElementById("tb-fit-iter")?.addEventListener("change", e => { STATE.fitOpts.maxIter = Math.max(40, Math.min(500, parseInt(e.target.value, 10) || 180)); });
     document.getElementById("tb-fit-run")?.addEventListener("click", runDftFitJob);
+    document.getElementById("tb-fit-stop")?.addEventListener("click", stopDftFitJob);
+    document.getElementById("tb-fit-prog-stop")?.addEventListener("click", stopDftFitJob);
     document.getElementById("tb-fit-apply")?.addEventListener("click", () => {
       applyFittedParamsToActiveModel(true);
     });
 
     drawFitCanvases();
+    if (STATE.fitBusy) updateFitProgressUI();
     renderValidationScorecardBox();
   }
 
@@ -4750,7 +4946,12 @@
       });
       const sumStrip = document.getElementById("tb-fit-summary-strip");
       if (sumStrip) {
-        sumStrip.innerHTML = `<span>RMSE: <strong>${fRes.initialRmseMeV.toFixed(1)} → ${fRes.finalRmseMeV.toFixed(2)} meV</strong> · Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals</span>`;
+        const mInfo = fRes.matrixDesc ? ` · ${esc(fRes.matrixDesc)}` : "";
+        sumStrip.innerHTML = `<span>RMSE: <strong>${fRes.initialRmseMeV.toFixed(1)} → ${fRes.finalRmseMeV.toFixed(2)} meV</strong> · Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals${mInfo}</span>`;
+      }
+      const convHead = document.getElementById("tb-fit-conv-head");
+      if (convHead && !STATE.fitBusy) {
+        convHead.innerHTML = `${esc(fRes.algorithmUsed || "Hybrid")} · Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals`;
       }
     }
     let liveRmseMeV = null;
@@ -4782,13 +4983,27 @@
       });
     }
     if (stEl) {
-      if (STATE.fitBusy) stEl.textContent = "Optimizing...";
-      else if (isLivePerturbed && liveRmseMeV != null) stEl.textContent = `Live RMSE = ${liveRmseMeV.toFixed(1)} meV`;
+      if (STATE.fitBusy) {
+        const p = STATE.fitProgress;
+        stEl.textContent = (p && p.bestRmseMeV != null) ? `${p.pct || 0}% · Live RMSE ${p.bestRmseMeV.toFixed(1)} meV` : "Optimizing...";
+      } else if (isLivePerturbed && liveRmseMeV != null) stEl.textContent = `Live RMSE = ${liveRmseMeV.toFixed(1)} meV`;
       else if (fRes) stEl.textContent = `RMSE = ${fRes.finalRmseMeV.toFixed(2)} meV`;
       else stEl.textContent = "";
     }
     if (document.getElementById("tb-canvas-fit-conv")) {
-      global.TB_PLOTS.renderFitConvergencePlot("tb-canvas-fit-conv", fRes, {});
+      if (STATE.fitBusy && STATE.fitProgress) {
+        const p = STATE.fitProgress;
+        global.TB_PLOTS.renderFitConvergencePlot("tb-canvas-fit-conv", {
+          isRunning: true,
+          pct: p.pct || 0,
+          phaseLabel: p.phaseLabel || "",
+          initialRmseMeV: p.initialRmseMeV ?? 0,
+          finalRmseMeV: p.bestRmseMeV ?? (p.initialRmseMeV ?? 0),
+          history: p.history || []
+        }, {});
+      } else {
+        global.TB_PLOTS.renderFitConvergencePlot("tb-canvas-fit-conv", fRes, {});
+      }
     }
   }
 

@@ -2957,18 +2957,27 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = PLOT_STYLE.bgColor; ctx.fillRect(0, 0, w, h);
       if (!hist.length) {
-        const bw = Math.min(w - 36, 330), bh = 88;
+        const isRunning = Boolean(fitResult && fitResult.isRunning);
+        const bw = Math.min(w - 36, 350), bh = 90;
         const bx = (w - bw) * 0.5, by = (h - bh) * 0.5;
-        ctx.fillStyle = "#faf8f4"; ctx.strokeStyle = "#d6c8b6"; ctx.lineWidth = 1.2;
+        ctx.fillStyle = isRunning ? "#fffbeb" : "#faf8f4";
+        ctx.strokeStyle = isRunning ? "#d97706" : "#d6c8b6";
+        ctx.lineWidth = 1.2;
         ctx.setLineDash([5, 4]);
         ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 10); ctx.fill(); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = "#334155"; ctx.font = "700 12.5px Inter, sans-serif";
+        ctx.fillStyle = isRunning ? "#92400e" : "#334155";
+        ctx.font = "700 12.5px Inter, sans-serif";
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText("Ready for DFT-to-TB Optimization", w * 0.5, by + 26);
+        ctx.fillText(isRunning ? "Running DFT-to-TB Optimization..." : "Ready for DFT-to-TB Optimization", w * 0.5, by + 26);
         ctx.fillStyle = "#64748b"; ctx.font = "500 11.5px Inter, sans-serif";
-        ctx.fillText("1. Import a CASTEP / VASP folder or pull CastAn / VaspAn", w * 0.5, by + 48);
-        ctx.fillText("2. Click 'Run Fit' to optimize parameters in Web Worker", w * 0.5, by + 66);
+        if (isRunning) {
+          ctx.fillText(fitResult.phaseLabel || "Evaluating initial Hamiltonian & DFT baseline...", w * 0.5, by + 48);
+          ctx.fillText("Live convergence curve will stream here automatically", w * 0.5, by + 66);
+        } else {
+          ctx.fillText("1. Import a CASTEP / VASP folder or pull CastAn / VaspAn", w * 0.5, by + 48);
+          ctx.fillText("2. Click 'Run Fit' to optimize parameters in Web Worker", w * 0.5, by + 66);
+        }
         ctx.restore(); return;
       }
       const padL = 62, padR = 20, padT = 34, padB = 42;
@@ -3012,12 +3021,26 @@
       ctx.restore();
 
       ctx.strokeStyle = PLOT_STYLE.ink; ctx.lineWidth = PLOT_STYLE.borderW; ctx.strokeRect(padL, padT, plotW, plotH);
-      const badge = `RMSE: ${fmtNum(fitResult.initialRmseMeV, 1)} → ${fmtNum(fitResult.finalRmseMeV, 2)} meV`;
+      const isLive = Boolean(fitResult && fitResult.isRunning);
+      if (isLive && hist.length) {
+        const lastPt = hist[hist.length - 1];
+        const lx = mapX(lastPt.iter), ly = mapY(lastPt.rmseMeV);
+        ctx.fillStyle = "rgba(217,119,6,0.22)";
+        ctx.beginPath(); ctx.arc(lx, ly, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#d97706";
+        ctx.beginPath(); ctx.arc(lx, ly, 3.6, 0, Math.PI * 2); ctx.fill();
+      }
+      const badge = isLive
+        ? `Live (${fitResult.pct || 0}%): ${fmtNum(fitResult.initialRmseMeV, 1)} → ${fmtNum(fitResult.finalRmseMeV, 2)} meV`
+        : `RMSE: ${fmtNum(fitResult.initialRmseMeV, 1)} → ${fmtNum(fitResult.finalRmseMeV, 2)} meV`;
       ctx.font = `700 ${PLOT_STYLE.legendSize}px ${PLOT_STYLE.font}`;
       const bw = ctx.measureText(badge).width + 18;
-      ctx.fillStyle = "rgba(240,253,250,0.96)"; ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 1;
+      ctx.fillStyle = isLive ? "rgba(255,251,235,0.96)" : "rgba(240,253,250,0.96)";
+      ctx.strokeStyle = isLive ? "#d97706" : "#0f766e";
+      ctx.lineWidth = 1;
       ctx.beginPath(); ctx.roundRect(padL + plotW - bw - 8, padT + 7, bw, 22, 4); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#0f766e"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = isLive ? "#92400e" : "#0f766e";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(badge, padL + plotW - bw * 0.5 - 8, padT + 18);
 
       ctx.fillStyle = PLOT_STYLE.ink;
