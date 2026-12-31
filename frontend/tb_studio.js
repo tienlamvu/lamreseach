@@ -212,7 +212,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=438");
+      _worker = new Worker("tb_worker.js?v=439");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -1822,6 +1822,10 @@
     if (STATE.modelId === "custom_crystal" && STATE.customModel) return STATE.customModel.name;
     const uc = STATE.uploadedCrystal;
     if (uc?.recognition?.formulaFull) {
+      if (STATE.modelId === "tmd_hetero_bilayer") {
+        const sc = uc.recognition.supercellFactor > 1 ? ` (${uc.recognition.supercellFold[0]}×${uc.recognition.supercellFold[1]} Folded)` : "";
+        return `${uc.recognition.formulaFull} — vdW Bilayer TNN${sc}`;
+      }
       if (STATE.modelId === "tmd_3band") return `${uc.recognition.formulaFull} — 3-Band d + SOC${STATE.params.useTnn ? " (TNN)" : ""}`;
       if (STATE.modelId === "mosi2n4_2d") return `${uc.recognition.formulaFull} — Septuple-Layer MA₂Z₄ 2NN d+SOC+Rashba`;
       if (STATE.modelId === "perovskite_3d") return `${uc.recognition.formulaFull} — 14-Band Cubic Perovskite (d + O-2p)`;
@@ -2075,6 +2079,12 @@
         const act = (STATE.params.material || "MoS2") === k;
         presetHtml += `<button type="button" class="vaspan-preset-btn ${act ? "active" : ""}" style="padding:4px 8px;width:auto;" data-tmd="${k}">${esc(v.label.split(" ")[0])}</button>`;
       });
+    } else if (model.id === "tmd_hetero_bilayer" && Array.isArray(model.subVariants)) {
+      model.subVariants.forEach(sv => {
+        const act = (STATE.params.heteroPair || "MoSe2_WS2") === sv.id;
+        const lblHtml = esc(sv.id.replace("_", "/")).replace(/(\d+)/g, "<sub>$1</sub>");
+        presetHtml += `<button type="button" class="vaspan-preset-btn ${act ? "active" : ""}" style="padding:4px 7px;width:auto;" data-hetero="${esc(sv.id)}" title="${esc(sv.label)}">${lblHtml}</button>`;
+      });
     } else if (model.id === "mosi2n4_2d" && M.MA2Z4_PRESETS) {
       Object.entries(M.MA2Z4_PRESETS).forEach(([k, v]) => {
         const act = (STATE.params.material || "MoSi2N4") === k;
@@ -2106,6 +2116,17 @@
         const key = btn.dataset.tmd;
         const pr = M.TMD_PRESETS[key] || {};
         STATE.params = { material: key, lambdaSoc: pr.lambdaSoc || 0.073, deltaC: pr.deltaC ?? 0, rashba: 0, magZ: 0, tScale: 1.0 };
+        renderSidebarDynamic();
+        scheduleSolve({ immediate: true });
+      });
+    });
+    presetHost.querySelectorAll("[data-hetero]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.hetero;
+        const parts = key.split("_");
+        STATE.params.heteroPair = key;
+        STATE.params.layer1 = parts[0];
+        STATE.params.layer2 = parts[1];
         renderSidebarDynamic();
         scheduleSolve({ immediate: true });
       });
@@ -2185,7 +2206,11 @@
     const comp = STATE.compiled, b = STATE.bands, d = STATE.dos, sm = b?.summary;
 
     const basisBadge = document.getElementById("tb-basis-badge");
-    if (basisBadge && comp) basisBadge.textContent = `${comp.N}×${comp.N} ${comp.spinful ? "Spinful" : "Spinless"}`;
+    if (basisBadge && comp) {
+      basisBadge.textContent = comp.foldFactor > 1
+        ? `${comp.N}×${comp.N} (${comp.supercellFold[0]}×${comp.supercellFold[1]}→${comp.Nfold})`
+        : `${comp.N}×${comp.N} ${comp.spinful ? "Spinful" : "Spinless"}`;
+    }
 
     const gapText = !sm ? "—"
       : sm.gap < 0.005 ? "0.000 eV (Dirac / Metallic)"
@@ -3753,9 +3778,9 @@
     }
     const cbmIdx = Math.min(pool.length - 1, vbmIdx + 1);
 
-    // 2. Pair around TB Fermi filling nOccTB
-    const tbN = compiled?.N || 6;
-    const nOccTB = Math.max(1, Math.min(tbN - 1, compiled?.defaultFilling || Math.floor(tbN / 2)));
+    // 2. Pair around TB Fermi filling nOccTB (zone-folded aware!)
+    const tbN = compiled?.Nfold || compiled?.N || 6;
+    const nOccTB = Math.max(1, Math.min(tbN - 1, compiled?.defaultFillingFolded || compiled?.defaultFilling || Math.floor(tbN / 2)));
     const nUnoccTB = Math.max(1, tbN - nOccTB);
     const spinMul = compiled?.spinful ? 2 : 1;
 
@@ -3809,15 +3834,28 @@
 
   function buildFitRefFromCastepBandsObj(bObj, label, latticeAng = null, extraMeta = {}) {
     if (!bObj || !Array.isArray(bObj.kpoints) || bObj.kpoints.length < 2) return null;
-    const nk = bObj.kpoints.length;
-    const ksFrac = bObj.kpoints.map(kp => [kp.k?.[0] || 0, kp.k?.[1] || 0, kp.k?.[2] || 0]);
-    const nb0 = (bObj.kpoints[0]?.e?.[0] || []).length;
+    const kptsRaw = bObj.kpoints.slice();
+    // CASTEP BS_KPOINT_PATH omits duplicating the closing Gamma=(0,0,0) when k#1 is already Gamma.
+    // If the final segment extrapolates in 1 equal step directly onto (0,0,0), close the loop cleanly!
+    if (kptsRaw.length >= 3) {
+      const k0 = kptsRaw[0].k || [0, 0, 0];
+      const kn1 = kptsRaw[kptsRaw.length - 1].k || [0, 0, 0];
+      const kn2 = kptsRaw[kptsRaw.length - 2].k || [0, 0, 0];
+      const isK0Gamma = Math.hypot(k0[0], k0[1], k0[2] || 0) < 1e-3;
+      const pred = [2 * kn1[0] - kn2[0], 2 * kn1[1] - kn2[1], 2 * (kn1[2] || 0) - (kn2[2] || 0)];
+      const stepNorm = Math.hypot(kn1[0] - kn2[0], kn1[1] - kn2[1], (kn1[2] || 0) - (kn2[2] || 0));
+      if (isK0Gamma && stepNorm > 1e-4 && Math.hypot(pred[0], pred[1], pred[2]) < 0.018) {
+        kptsRaw.push({ k: [0, 0, 0], w: kptsRaw[0].w || 1, e: kptsRaw[0].e });
+      }
+    }
+    const ksFrac = kptsRaw.map(kp => [kp.k?.[0] || 0, kp.k?.[1] || 0, kp.k?.[2] || 0]);
+    const nb0 = (kptsRaw[0]?.e?.[0] || []).length;
     if (!nb0) return null;
-    const bandsSpin0 = Array.from({ length: nb0 }, (_, b) => bObj.kpoints.map(kp => kp.e[0][b]));
+    const bandsSpin0 = Array.from({ length: nb0 }, (_, b) => kptsRaw.map(kp => kp.e[0][b]));
     let bandsSpin1 = null;
-    if ((bObj.ns || 1) >= 2 && bObj.kpoints[0]?.e?.[1]?.length) {
-      const nb1 = bObj.kpoints[0].e[1].length;
-      bandsSpin1 = Array.from({ length: nb1 }, (_, b) => bObj.kpoints.map(kp => kp.e[1][b]));
+    if ((bObj.ns || 1) >= 2 && kptsRaw[0]?.e?.[1]?.length) {
+      const nb1 = kptsRaw[0].e[1].length;
+      bandsSpin1 = Array.from({ length: nb1 }, (_, b) => kptsRaw.map(kp => kp.e[1][b]));
     }
     const BOHR_ANG = 0.529177210903;
     const lat = latticeAng || (bObj.vecs_bohr?.length === 3 ? bObj.vecs_bohr.map(v => v.map(x => x * BOHR_ANG)) : null);
@@ -4017,7 +4055,19 @@
     const keepTab = opts.targetTab || STATE.activeSubTab;
     uc.activeMethod = methodId;
 
-    if (methodId === "effective_ma2z4") {
+    if (methodId === "effective_tmd_hetero") {
+      selectModel("tmd_hetero_bilayer", null, { skipSolve: true });
+      const h = r.recommendedHetero || { layer1: "MoSe2", layer2: "WS2", fold: r.supercellFold || [1, 1, 1], aPrim: r.aLen };
+      STATE.params.layer1 = h.layer1;
+      STATE.params.layer2 = h.layer2;
+      STATE.params.heteroPair = `${h.layer1}_${h.layer2}`;
+      STATE.params.a = Number((h.aPrim || r.aLen || 3.24).toFixed(4));
+      STATE.params.hexAngle = r.hexAngle || 120;
+      STATE.params.supercellFold = Array.isArray(h.fold) ? [...h.fold] : [1, 1, 1];
+      STATE.params.spinful = Boolean(r.hasDftSoc);
+      STATE.pert.spinful = Boolean(r.hasDftSoc);
+      STATE.bandColorMode = r.hasDftSoc ? "spinZ" : "sublattice";
+    } else if (methodId === "effective_ma2z4") {
       selectModel("mosi2n4_2d", null, { skipSolve: true });
       const matKey = (r.recommendedPresetKey && M.MA2Z4_PRESETS?.[r.recommendedPresetKey]) ? r.recommendedPresetKey : "MoSi2N4";
       const pr = M.MA2Z4_PRESETS?.[matKey] || {};

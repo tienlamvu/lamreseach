@@ -985,10 +985,20 @@
       sRe[i] = t.sre; sIm[i] = t.sim;
     }
 
+    const rawFold = Array.isArray(spec.supercellFold) && spec.supercellFold.length === 3
+      ? spec.supercellFold.map(v => Math.max(1, Math.min(6, Math.round(Number(v) || 1))))
+      : [1, 1, 1];
+    const foldFactor = rawFold[0] * rawFold[1] * rawFold[2];
+    const defFill = spec.defaultFilling != null ? (spinful ? spec.defaultFilling : Math.min(N, spec.defaultFilling)) : Math.max(1, Math.floor(N / 2));
+
     return {
       dim, A, A0, B, sites, orbitals, nOrb, spinful, N, hasOverlap, gauge,
       M, tA, tB, tDx, tDy, tDz, tRe, tIm, sRe, sIm,
-      defaultFilling: spec.defaultFilling != null ? (spinful ? spec.defaultFilling : Math.min(N, spec.defaultFilling)) : Math.max(1, Math.floor(N / 2))
+      supercellFold: rawFold,
+      foldFactor,
+      Nfold: N * foldFactor,
+      defaultFilling: defFill,
+      defaultFillingFolded: defFill * foldFactor
     };
   }
 
@@ -1097,6 +1107,13 @@
     const B = compiled.B;
     const N = compiled.N;
     const nOrb = compiled.nOrb;
+    const [fxN, fyN, fzN] = compiled.supercellFold || [1, 1, 1];
+    const foldFactor = compiled.foldFactor || 1;
+    const Nfold = N * foldFactor;
+    // Supercell reciprocal lattice B_sc = [b1/nx, b2/ny, b3/nz] for exact BZ k-path distances
+    const Bpath = foldFactor > 1
+      ? [vScale(B[0], 1 / fxN), vScale(B[1], 1 / fyN), vScale(B[2], 1 / fzN)]
+      : B;
 
     // Build k-path array (cartesian k + cumulative distance s in A^-1 + tick markers)
     const ksCart = [];
@@ -1108,7 +1125,7 @@
     for (let s = 0; s < kPathPts.length; s++) {
       const pt = kPathPts[s];
       const kf = pt.k;
-      const kc = kFracToCart(B, kf);
+      const kc = kFracToCart(Bpath, kf);
       if (s === 0) {
         ticks.push({ idx: 0, s: 0, label: pt.label, kf, kc });
         ksFrac.push(kf);
@@ -1116,7 +1133,7 @@
         kDist.push(0);
       } else {
         const prev = kPathPts[s - 1];
-        const prevC = kFracToCart(B, prev.k);
+        const prevC = kFracToCart(Bpath, prev.k);
         const segLen = vNorm(vSub(kc, prevC));
         const steps = Math.max(8, Number(nPerSeg) || 48);
         for (let m = 1; m <= steps; m++) {
@@ -1126,7 +1143,7 @@
             prev.k[1] + t * (kf[1] - prev.k[1]),
             prev.k[2] + t * (kf[2] - prev.k[2])
           ];
-          const c = kFracToCart(B, f);
+          const c = kFracToCart(Bpath, f);
           cumS += segLen / steps;
           ksFrac.push(f);
           ksCart.push(c);
@@ -1138,52 +1155,94 @@
 
     const nk = ksCart.length;
     // Bands[b][ik], orbitalWeights[orbGroup][b][ik], sublatWeights[sub][b][ik], spin[x/y/z][b][ik], velMag[b][ik]
-    const bands = Array.from({ length: N }, () => new Float64Array(nk));
-    const spinX = Array.from({ length: N }, () => new Float64Array(nk));
-    const spinY = Array.from({ length: N }, () => new Float64Array(nk));
-    const spinZ = Array.from({ length: N }, () => new Float64Array(nk));
-    const velMag = Array.from({ length: N }, () => new Float64Array(nk));
+    const bands = Array.from({ length: Nfold }, () => new Float64Array(nk));
+    const spinX = Array.from({ length: Nfold }, () => new Float64Array(nk));
+    const spinY = Array.from({ length: Nfold }, () => new Float64Array(nk));
+    const spinZ = Array.from({ length: Nfold }, () => new Float64Array(nk));
+    const velMag = Array.from({ length: Nfold }, () => new Float64Array(nk));
 
     // Unique orbital character groups & sublattices
     const orbNames = [...new Set(compiled.orbitals.map(o => o.orb))];
     const subNames = [...new Set(compiled.orbitals.map(o => o.sublattice))];
     const orbWeights = {};
-    orbNames.forEach(nm => { orbWeights[nm] = Array.from({ length: N }, () => new Float64Array(nk)); });
+    orbNames.forEach(nm => { orbWeights[nm] = Array.from({ length: Nfold }, () => new Float64Array(nk)); });
     const subWeights = {};
-    subNames.forEach(nm => { subWeights[nm] = Array.from({ length: N }, () => new Float64Array(nk)); });
+    subNames.forEach(nm => { subWeights[nm] = Array.from({ length: Nfold }, () => new Float64Array(nk)); });
 
     let eMin = Infinity, eMax = -Infinity;
-    for (let ik = 0; ik < nk; ik++) {
-      const [kx, ky, kz] = ksCart[ik];
-      const sol = solveAtK(compiled, kx, ky, kz, true);
-      for (let b = 0; b < N; b++) {
-        const E = sol.evals[b];
-        bands[b][ik] = E;
-        if (E < eMin) eMin = E;
-        if (E > eMax) eMax = E;
+    if (foldFactor === 1) {
+      for (let ik = 0; ik < nk; ik++) {
+        const [kx, ky, kz] = ksCart[ik];
+        const sol = solveAtK(compiled, kx, ky, kz, true);
+        for (let b = 0; b < N; b++) {
+          const E = sol.evals[b];
+          bands[b][ik] = E;
+          if (E < eMin) eMin = E;
+          if (E > eMax) eMax = E;
 
-        const obs = computeBandObservables(compiled, sol, b);
-        spinX[b][ik] = obs.sx;
-        spinY[b][ik] = obs.sy;
-        spinZ[b][ik] = obs.sz;
-        velMag[b][ik] = obs.vMagMs;
+          const obs = computeBandObservables(compiled, sol, b);
+          spinX[b][ik] = obs.sx;
+          spinY[b][ik] = obs.sy;
+          spinZ[b][ik] = obs.sz;
+          velMag[b][ik] = obs.vMagMs;
 
-        // Accumulate orbital & sublattice projections
-        for (let i = 0; i < nOrb; i++) {
-          let w = sol.vre[i * N + b] ** 2 + sol.vim[i * N + b] ** 2;
-          if (compiled.spinful) {
-            w += sol.vre[(i + nOrb) * N + b] ** 2 + sol.vim[(i + nOrb) * N + b] ** 2;
+          // Accumulate orbital & sublattice projections
+          for (let i = 0; i < nOrb; i++) {
+            let w = sol.vre[i * N + b] ** 2 + sol.vim[i * N + b] ** 2;
+            if (compiled.spinful) {
+              w += sol.vre[(i + nOrb) * N + b] ** 2 + sol.vim[(i + nOrb) * N + b] ** 2;
+            }
+            orbWeights[compiled.orbitals[i].orb][b][ik] += w;
+            subWeights[compiled.orbitals[i].sublattice][b][ik] += w;
           }
-          orbWeights[compiled.orbitals[i].orb][b][ik] += w;
-          subWeights[compiled.orbitals[i].sublattice][b][ik] += w;
+        }
+      }
+    } else {
+      // Exact Bloch zone-folding: union of primitive eigenvalues at k_prim = ((k_sc + p)/n) sorted ascending!
+      const orbIdxOf = compiled.orbitals.map(o => orbNames.indexOf(o.orb));
+      const subIdxOf = compiled.orbitals.map(o => subNames.indexOf(o.sublattice));
+      for (let ik = 0; ik < nk; ik++) {
+        const kf = ksFrac[ik];
+        const states = [];
+        for (let p1 = 0; p1 < fxN; p1++) {
+          for (let p2 = 0; p2 < fyN; p2++) {
+            for (let p3 = 0; p3 < fzN; p3++) {
+              const kp = [(kf[0] + p1) / fxN, (kf[1] + p2) / fyN, (kf[2] + p3) / fzN];
+              const kpc = kFracToCart(B, kp);
+              const sol = solveAtK(compiled, kpc[0], kpc[1], kpc[2], true);
+              for (let b = 0; b < N; b++) {
+                const obs = computeBandObservables(compiled, sol, b);
+                const ow = new Float64Array(orbNames.length);
+                const sw = new Float64Array(subNames.length);
+                for (let i = 0; i < nOrb; i++) {
+                  let w = sol.vre[i * N + b] ** 2 + sol.vim[i * N + b] ** 2;
+                  if (compiled.spinful) w += sol.vre[(i + nOrb) * N + b] ** 2 + sol.vim[(i + nOrb) * N + b] ** 2;
+                  ow[orbIdxOf[i]] += w;
+                  sw[subIdxOf[i]] += w;
+                }
+                states.push({ E: sol.evals[b], sx: obs.sx, sy: obs.sy, sz: obs.sz, vMagMs: obs.vMagMs, ow, sw });
+              }
+            }
+          }
+        }
+        states.sort((u, v) => u.E - v.E);
+        for (let b = 0; b < Nfold; b++) {
+          const st = states[b];
+          bands[b][ik] = st.E;
+          if (st.E < eMin) eMin = st.E;
+          if (st.E > eMax) eMax = st.E;
+          spinX[b][ik] = st.sx; spinY[b][ik] = st.sy; spinZ[b][ik] = st.sz;
+          velMag[b][ik] = st.vMagMs;
+          for (let oi = 0; oi < orbNames.length; oi++) orbWeights[orbNames[oi]][b][ik] = st.ow[oi];
+          for (let si = 0; si < subNames.length; si++) subWeights[subNames[si]][b][ik] = st.sw[si];
         }
       }
     }
 
     // Analyze Band Gap, VBM, CBM, Bandwidth, Valley & Spin Splittings
-    const nOcc = Math.max(0, Math.min(N, spec.filling != null ? Math.round(spec.filling) : compiled.defaultFilling));
+    const nOcc = Math.max(0, Math.min(Nfold, spec.filling != null ? Math.round(spec.filling) : compiled.defaultFillingFolded));
     let vbm = null, cbm = null, gap = 0, isDirect = false;
-    if (nOcc >= 1 && nOcc < N) {
+    if (nOcc >= 1 && nOcc < Nfold) {
       let maxV = -Infinity, maxVi = 0;
       let minC = Infinity, minCi = 0;
       for (let ik = 0; ik < nk; ik++) {
@@ -1208,7 +1267,7 @@
     const tickK = ticks.find(t => t.label === "K");
     const tickKp = ticks.find(t => t.label === "K'" || t.label === "-K" || t.label === "K′");
     let valleySplitVbm = null, valleySplitCbm = null, spinSplitK = null, spinSzK = null, spinSzKp = null;
-    if (tickK && nOcc >= 1 && nOcc < N) {
+    if (tickK && nOcc >= 1 && nOcc < Nfold) {
       if (compiled.spinful && nOcc >= 2) {
         spinSplitK = Math.abs(bands[nOcc - 1][tickK.idx] - bands[nOcc - 2][tickK.idx]);
         spinSzK = spinZ[nOcc - 1][tickK.idx];
@@ -1229,7 +1288,7 @@
 
     // Helper: effective mass m*/m0 around VBM/CBM if parabolic (supports interior & symmetric endpoints)
     function fitMassAt(bandIdx, ik) {
-      if (bandIdx < 0 || bandIdx >= N || ik < 0 || ik >= nk || nk < 3) return null;
+      if (bandIdx < 0 || bandIdx >= Nfold || ik < 0 || ik >= nk || nk < 3) return null;
       let d2 = 0;
       if (ik > 0 && ik < nk - 1) {
         const ds1 = kDist[ik] - kDist[ik - 1];
@@ -1251,9 +1310,11 @@
     }
 
     return {
-      nBands: N,
+      nBands: Nfold,
       nOrb,
       spinful: compiled.spinful,
+      foldFactor,
+      supercellFold: compiled.supercellFold,
       nk,
       kDist: Array.from(kDist),
       ksCart,
@@ -2624,12 +2685,35 @@
   function evalBandEnergiesAtFracKs(spec, ksFrac) {
     const compiled = compileModel(spec);
     const N = compiled.N;
+    const [fxN, fyN, fzN] = compiled.supercellFold || [1, 1, 1];
+    const foldFactor = compiled.foldFactor || 1;
+    const Nfold = N * foldFactor;
     const nk = ksFrac.length;
-    const bands = Array.from({ length: N }, () => new Float64Array(nk));
-    for (let ik = 0; ik < nk; ik++) {
-      const kc = kFracToCart(compiled.B, ksFrac[ik]);
-      const sol = solveAtK(compiled, kc[0], kc[1], kc[2], false);
-      for (let b = 0; b < N; b++) bands[b][ik] = sol.evals[b];
+    const bands = Array.from({ length: Nfold }, () => new Float64Array(nk));
+    if (foldFactor === 1) {
+      for (let ik = 0; ik < nk; ik++) {
+        const kc = kFracToCart(compiled.B, ksFrac[ik]);
+        const sol = solveAtK(compiled, kc[0], kc[1], kc[2], false);
+        for (let b = 0; b < N; b++) bands[b][ik] = sol.evals[b];
+      }
+    } else {
+      const tmp = new Float64Array(Nfold);
+      for (let ik = 0; ik < nk; ik++) {
+        const kf = ksFrac[ik];
+        let off = 0;
+        for (let p1 = 0; p1 < fxN; p1++) {
+          for (let p2 = 0; p2 < fyN; p2++) {
+            for (let p3 = 0; p3 < fzN; p3++) {
+              const kp = [(kf[0] + p1) / fxN, (kf[1] + p2) / fyN, (kf[2] + p3) / fzN];
+              const kc = kFracToCart(compiled.B, kp);
+              const sol = solveAtK(compiled, kc[0], kc[1], kc[2], false);
+              for (let b = 0; b < N; b++) tmp[off++] = sol.evals[b];
+            }
+          }
+        }
+        tmp.sort();
+        for (let b = 0; b < Nfold; b++) bands[b][ik] = tmp[b];
+      }
     }
     return bands;
   }
@@ -2791,7 +2875,13 @@
     const x0 = fitParams.map(p => Number(p.val));
     const initEvalFull = evalAgainst(x0, refKsFrac, refBands, fullIsHS, false);
     const initEval = evaluateObjective(x0);
-    const history = [{ iter: 0, rmseMeV: Number((initEvalFull.rawRmse * 1000).toFixed(3)) }];
+    let bestHistMeV = Number((initEvalFull.rawRmse * 1000).toFixed(3));
+    const history = [{ iter: 0, rmseMeV: bestHistMeV }];
+    const pushHist = (iterVal, rawEvRmse) => {
+      const mv = Number((rawEvRmse * 1000).toFixed(3));
+      if (Number.isFinite(mv) && mv < bestHistMeV) bestHistMeV = mv;
+      history.push({ iter: iterVal, rmseMeV: bestHistMeV });
+    };
 
     // Deterministic seeded PRNG (Mulberry32) so Differential Evolution is 100% reproducible
     let rngSeed = 0x51A7E2B3 ^ (dim * 2654435761);
@@ -2812,7 +2902,7 @@
       const nGen = algorithm === "de_only"
         ? Math.max(18, Math.min(60, Math.round(maxIter / 3)))
         : Math.max(8, Math.min(22, Math.round(maxIter / 10)));
-      const pop = [{ x: [...x0], f: initEval.rmse, shift: initEval.shift }];
+      const pop = [{ x: [...x0], f: initEval.rmse, raw: initEval.rawRmse, shift: initEval.shift }];
       for (let p = 1; p < popSize; p++) {
         const cand = new Array(dim);
         const localFrac = p < Math.ceil(popSize * 0.55) ? 0.35 : 1.0;
@@ -2825,7 +2915,7 @@
           }
         }
         const ev = evaluateObjective(cand);
-        pop.push({ x: cand, f: ev.rmse, shift: ev.shift });
+        pop.push({ x: cand, f: ev.rmse, raw: ev.rawRmse, shift: ev.shift });
       }
       let bestIdx = 0;
       for (let p = 1; p < pop.length; p++) if (pop[p].f < pop[bestIdx].f) bestIdx = p;
@@ -2850,15 +2940,15 @@
           }
           const ev = evaluateObjective(trial);
           if (ev.rmse < pop[p].f) {
-            pop[p] = { x: trial, f: ev.rmse, shift: ev.shift };
+            pop[p] = { x: trial, f: ev.rmse, raw: ev.rawRmse, shift: ev.shift };
             if (ev.rmse < pop[bestIdx].f) bestIdx = p;
           }
         }
         stepOffset += 2;
-        history.push({ iter: stepOffset, rmseMeV: Number((pop[bestIdx].f * 1000).toFixed(3)) });
+        pushHist(stepOffset, pop[bestIdx].raw);
       }
       startX = [...pop[bestIdx].x];
-      startEv = { rmse: pop[bestIdx].f, shift: pop[bestIdx].shift };
+      startEv = { rmse: pop[bestIdx].f, rawRmse: pop[bestIdx].raw, shift: pop[bestIdx].shift };
     }
 
     // ---- STAGE 2: High-Precision Local Polish (Powell Conjugate-Direction or Nelder–Mead) ----
@@ -2866,16 +2956,17 @@
     if (algorithm === "de_only") {
       const fullEv = evalAgainst(startX, refKsFrac, refBands, fullIsHS, false);
       finalBest = { x: startX, f: fullEv.rawRmse, shift: fullEv.shift };
-      history.push({ iter: stepOffset + 1, rmseMeV: Number((fullEv.rawRmse * 1000).toFixed(3)) });
+      pushHist(stepOffset + 1, fullEv.rawRmse);
     } else if (dim > 8) {
       let curX = [...startX];
       let curF = startEv.rmse;
+      let curRaw = startEv.rawRmse ?? startEv.rmse;
       let curShift = startEv.shift;
       const spans = fitParams.map(p => Math.max(0.1, p.max - p.min));
       const invPhi = 0.6180339887498949;
       let stepCounter = stepOffset;
 
-      const lineSearchDir = (baseX, dir, baseF, baseShift, initStep) => {
+      const lineSearchDir = (baseX, dir, baseF, baseRaw, baseShift, initStep) => {
         let loA = -initStep * 4.0, hiA = initStep * 4.0;
         for (let j = 0; j < dim; j++) {
           const dj = dir[j];
@@ -2886,7 +2977,7 @@
           if (mn > loA) loA = mn;
           if (mx < hiA) hiA = mx;
         }
-        if (hiA - loA < 1e-9) return { x: baseX, f: baseF, shift: baseShift, moved: false };
+        if (hiA - loA < 1e-9) return { x: baseX, f: baseF, raw: baseRaw, shift: baseShift, moved: false };
 
         const evalA = (a) => {
           const cand = new Array(dim);
@@ -2894,23 +2985,23 @@
           return { a, cand, ev: evaluateObjective(cand) };
         };
 
-        let bA = 0, bX = baseX, bF = baseF, bSh = baseShift;
+        let bA = 0, bX = baseX, bF = baseF, bR = baseRaw, bSh = baseShift;
         const pPlus = evalA(Math.min(hiA, initStep));
         const pMinus = evalA(Math.max(loA, -initStep));
         let lo, hi;
         if (pPlus.ev.rmse < bF && pPlus.ev.rmse <= pMinus.ev.rmse) {
-          bA = pPlus.a; bX = pPlus.cand; bF = pPlus.ev.rmse; bSh = pPlus.ev.shift;
+          bA = pPlus.a; bX = pPlus.cand; bF = pPlus.ev.rmse; bR = pPlus.ev.rawRmse; bSh = pPlus.ev.shift;
           const p2 = evalA(Math.min(hiA, initStep * 2.6));
           if (p2.ev.rmse < bF) {
             lo = pPlus.a; hi = Math.min(hiA, initStep * 4.0);
-            bA = p2.a; bX = p2.cand; bF = p2.ev.rmse; bSh = p2.ev.shift;
+            bA = p2.a; bX = p2.cand; bF = p2.ev.rmse; bR = p2.ev.rawRmse; bSh = p2.ev.shift;
           } else { lo = 0; hi = p2.a; }
         } else if (pMinus.ev.rmse < bF) {
-          bA = pMinus.a; bX = pMinus.cand; bF = pMinus.ev.rmse; bSh = pMinus.ev.shift;
+          bA = pMinus.a; bX = pMinus.cand; bF = pMinus.ev.rmse; bR = pMinus.ev.rawRmse; bSh = pMinus.ev.shift;
           const m2 = evalA(Math.max(loA, -initStep * 2.6));
           if (m2.ev.rmse < bF) {
             lo = Math.max(loA, -initStep * 4.0); hi = pMinus.a;
-            bA = m2.a; bX = m2.cand; bF = m2.ev.rmse; bSh = m2.ev.shift;
+            bA = m2.a; bX = m2.cand; bF = m2.ev.rmse; bR = m2.ev.rawRmse; bSh = m2.ev.shift;
           } else { lo = m2.a; hi = 0; }
         } else {
           lo = pMinus.a; hi = pPlus.a;
@@ -2919,18 +3010,18 @@
         let c = hi - invPhi * (hi - lo);
         let d = lo + invPhi * (hi - lo);
         let fc = evalA(c), fd = evalA(d);
-        if (fc.ev.rmse < bF) { bA = fc.a; bX = fc.cand; bF = fc.ev.rmse; bSh = fc.ev.shift; }
-        if (fd.ev.rmse < bF) { bA = fd.a; bX = fd.cand; bF = fd.ev.rmse; bSh = fd.ev.shift; }
+        if (fc.ev.rmse < bF) { bA = fc.a; bX = fc.cand; bF = fc.ev.rmse; bR = fc.ev.rawRmse; bSh = fc.ev.shift; }
+        if (fd.ev.rmse < bF) { bA = fd.a; bX = fd.cand; bF = fd.ev.rmse; bR = fd.ev.rawRmse; bSh = fd.ev.shift; }
         for (let g = 0; g < 5; g++) {
           if (fc.ev.rmse < fd.ev.rmse) {
             hi = d; d = c; fd = fc; c = hi - invPhi * (hi - lo); fc = evalA(c);
-            if (fc.ev.rmse < bF) { bA = fc.a; bX = fc.cand; bF = fc.ev.rmse; bSh = fc.ev.shift; }
+            if (fc.ev.rmse < bF) { bA = fc.a; bX = fc.cand; bF = fc.ev.rmse; bR = fc.ev.rawRmse; bSh = fc.ev.shift; }
           } else {
             lo = c; c = d; fc = fd; d = lo + invPhi * (hi - lo); fd = evalA(d);
-            if (fd.ev.rmse < bF) { bA = fd.a; bX = fd.cand; bF = fd.ev.rmse; bSh = fd.ev.shift; }
+            if (fd.ev.rmse < bF) { bA = fd.a; bX = fd.cand; bF = fd.ev.rmse; bR = fd.ev.rawRmse; bSh = fd.ev.shift; }
           }
         }
-        return { x: bX, f: bF, shift: bSh, moved: Math.abs(bA) > 1e-9 };
+        return { x: bX, f: bF, raw: bR, shift: bSh, moved: Math.abs(bA) > 1e-9 };
       };
 
       const nPasses = Math.max(5, Math.min(9, Math.round(maxIter / 26)));
@@ -2944,46 +3035,46 @@
         for (let i = 0; i < dim; i++) {
           const dir = new Array(dim).fill(0);
           dir[i] = spans[i];
-          const res = lineSearchDir(curX, dir, curF, curShift, frac);
-          curX = res.x; curF = res.f; curShift = res.shift;
+          const res = lineSearchDir(curX, dir, curF, curRaw, curShift, frac);
+          curX = res.x; curF = res.f; curRaw = res.raw; curShift = res.shift;
           stepCounter++;
-          if (i % 4 === 3 || i === dim - 1) history.push({ iter: stepCounter, rmseMeV: Number((curF * 1000).toFixed(3)) });
+          if (i % 4 === 3 || i === dim - 1) pushHist(stepCounter, curRaw);
         }
         const netDir = curX.map((v, j) => v - pStartX[j]);
         if (Math.hypot(...netDir) > 1e-6) {
-          const resC = lineSearchDir(curX, netDir, curF, curShift, 0.9);
-          curX = resC.x; curF = resC.f; curShift = resC.shift;
+          const resC = lineSearchDir(curX, netDir, curF, curRaw, curShift, 0.9);
+          curX = resC.x; curF = resC.f; curRaw = resC.raw; curShift = resC.shift;
           conjDirs.push(netDir);
           if (conjDirs.length > 6) conjDirs.shift();
           stepCounter++;
-          history.push({ iter: stepCounter, rmseMeV: Number((curF * 1000).toFixed(3)) });
+          pushHist(stepCounter, curRaw);
         }
         for (let cd = conjDirs.length - 2; cd >= 0; cd--) {
-          const resPrev = lineSearchDir(curX, conjDirs[cd], curF, curShift, 0.55);
-          curX = resPrev.x; curF = resPrev.f; curShift = resPrev.shift;
+          const resPrev = lineSearchDir(curX, conjDirs[cd], curF, curRaw, curShift, 0.55);
+          curX = resPrev.x; curF = resPrev.f; curRaw = resPrev.raw; curShift = resPrev.shift;
         }
         if (pass >= 3 && fStart - curF < 1.5e-4) break;
       }
 
       const fullEv = evalAgainst(curX, refKsFrac, refBands, fullIsHS, false);
       finalBest = { x: curX, f: fullEv.rawRmse, shift: fullEv.shift };
-      history.push({ iter: stepCounter + 1, rmseMeV: Number((fullEv.rawRmse * 1000).toFixed(3)) });
+      pushHist(stepCounter + 1, fullEv.rawRmse);
     } else {
-      let simplex = [{ x: [...startX], f: startEv.rmse, shift: startEv.shift }];
+      let simplex = [{ x: [...startX], f: startEv.rmse, raw: startEv.rawRmse ?? startEv.rmse, shift: startEv.shift }];
       for (let i = 0; i < dim; i++) {
         const span = Math.max(0.1, fitParams[i].max - fitParams[i].min);
         const step = Math.max(0.04 * span, Math.abs(startX[i]) * 0.12);
         const xi = [...startX];
         xi[i] = startX[i] + step <= fitParams[i].max ? startX[i] + step : startX[i] - step;
         const ev = evaluateObjective(xi);
-        simplex.push({ x: clampVec(xi), f: ev.rmse, shift: ev.shift });
+        simplex.push({ x: clampVec(xi), f: ev.rmse, raw: ev.rawRmse, shift: ev.shift });
       }
 
       const runNelderMead = (nSteps, iterOffset) => {
         for (let it = 1; it <= nSteps; it++) {
           simplex.sort((a, b) => a.f - b.f);
           if (it % 2 === 0 || it === nSteps) {
-            history.push({ iter: iterOffset + it, rmseMeV: Number((simplex[0].f * 1000).toFixed(3)) });
+            pushHist(iterOffset + it, simplex[0].raw);
           }
           if (simplex[0].f < 1e-6) break;
           const c = new Array(dim).fill(0);
@@ -2994,22 +3085,22 @@
           if (evR.rmse < simplex[0].f) {
             const xe = clampVec(c.map((cj, j) => cj + 2.0 * (xr[j] - cj)));
             const evE = evaluateObjective(xe);
-            simplex[dim] = evE.rmse < evR.rmse ? { x: xe, f: evE.rmse, shift: evE.shift } : { x: xr, f: evR.rmse, shift: evR.shift };
+            simplex[dim] = evE.rmse < evR.rmse ? { x: xe, f: evE.rmse, raw: evE.rawRmse, shift: evE.shift } : { x: xr, f: evR.rmse, raw: evR.rawRmse, shift: evR.shift };
           } else if (evR.rmse < simplex[dim - 1].f) {
-            simplex[dim] = { x: xr, f: evR.rmse, shift: evR.shift };
+            simplex[dim] = { x: xr, f: evR.rmse, raw: evR.rawRmse, shift: evR.shift };
           } else {
             const xc = evR.rmse < worst.f
               ? clampVec(c.map((cj, j) => cj + 0.5 * (xr[j] - cj)))
               : clampVec(c.map((cj, j) => cj + 0.5 * (worst.x[j] - cj)));
             const evC = evaluateObjective(xc);
             if (evC.rmse < Math.min(evR.rmse, worst.f)) {
-              simplex[dim] = { x: xc, f: evC.rmse, shift: evC.shift };
+              simplex[dim] = { x: xc, f: evC.rmse, raw: evC.rawRmse, shift: evC.shift };
             } else {
               const bestX = simplex[0].x;
               for (let i = 1; i <= dim; i++) {
                 const xs = clampVec(bestX.map((bj, j) => bj + 0.5 * (simplex[i].x[j] - bj)));
                 const evS = evaluateObjective(xs);
-                simplex[i] = { x: xs, f: evS.rmse, shift: evS.shift };
+                simplex[i] = { x: xs, f: evS.rmse, raw: evS.rawRmse, shift: evS.shift };
               }
             }
           }
@@ -3021,7 +3112,7 @@
       const nm1 = Math.floor(nmBudget * 0.65);
       runNelderMead(nm1, stepOffset);
 
-      let best = { x: [...simplex[0].x], f: simplex[0].f, shift: simplex[0].shift };
+      let best = { x: [...simplex[0].x], f: simplex[0].f, raw: simplex[0].raw, shift: simplex[0].shift };
       for (let pass = 0; pass < 4 && best.f > 1e-5; pass++) {
         const scale = Math.pow(0.32, pass + 1);
         for (let i = 0; i < dim; i++) {
@@ -3030,23 +3121,23 @@
             const cand = [...best.x];
             cand[i] = Math.max(fitParams[i].min, Math.min(fitParams[i].max, cand[i] + sgn * delta));
             const ev = evaluateObjective(cand);
-            if (ev.rmse < best.f) best = { x: cand, f: ev.rmse, shift: ev.shift };
+            if (ev.rmse < best.f) best = { x: cand, f: ev.rmse, raw: ev.rawRmse, shift: ev.shift };
           }
         }
       }
-      simplex = [{ x: [...best.x], f: best.f, shift: best.shift }];
+      simplex = [{ x: [...best.x], f: best.f, raw: best.raw, shift: best.shift }];
       for (let i = 0; i < dim; i++) {
         const step = Math.max(1e-3, (fitParams[i].max - fitParams[i].min) * 0.03);
         const xi = [...best.x];
         xi[i] = best.x[i] + step <= fitParams[i].max ? best.x[i] + step : best.x[i] - step;
         const ev = evaluateObjective(xi);
-        simplex.push({ x: clampVec(xi), f: ev.rmse, shift: ev.shift });
+        simplex.push({ x: clampVec(xi), f: ev.rmse, raw: ev.rawRmse, shift: ev.shift });
       }
       runNelderMead(nmBudget - nm1, stepOffset + nm1);
       const rawBest = simplex[0].f < best.f ? simplex[0] : best;
       const fullEv = evalAgainst(rawBest.x, refKsFrac, refBands, fullIsHS, false);
       finalBest = { x: rawBest.x, f: fullEv.rawRmse, shift: fullEv.shift };
-      history.push({ iter: stepOffset + nmBudget, rmseMeV: Number((fullEv.rawRmse * 1000).toFixed(3)) });
+      pushHist(stepOffset + nmBudget, fullEv.rawRmse);
     }
 
     const fittedParams = {};

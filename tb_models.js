@@ -1153,6 +1153,133 @@
           }
         };
       }
+    },
+
+    // 17. 2D vdW Bilayer TMD Heterostructure (6-Band / 12-Band Type-II + Exact Supercell Zone Folding)
+    {
+      id: "tmd_hetero_bilayer",
+      category: "2D Materials & Spin-Valley",
+      name: "2D vdW Bilayer TMD Heterostructure (MoSe₂/WS₂)",
+      shortName: "vdW Bilayer Heterostructure",
+      dim: 2,
+      formula: "H_{het}(k) = H_{L1}^{TNN}(k) ⊕ [H_{L2}^{TNN}(k) + ΔE_{off}] + V_{⊥}(t_{⊥z}, t_{⊥xy})",
+      formulaLatex: "H_{\\text{het}}(\\mathbf{k}) = \\begin{pmatrix} H_{L_1}^{\\text{TNN}}(\\mathbf{k}) & V_{\\perp} \\\\ V_{\\perp}^\\dagger & H_{L_2}^{\\text{TNN}}(\\mathbf{k}) + \\Delta E_{\\text{off}} \\end{pmatrix}",
+      reference: "Type-II vdW TMD Heterostructures (MoSe₂/WS₂, MoS₂/WSe₂, MoS₂/WS₂) — Liu TNN + Interlayer Coupling",
+      description: "6-band (or 12-band spinful) 2D van der Waals bilayer TMD heterostructure coupling two transition-metal d-orbital layers with tunable band offset ΔE_off, interlayer vdW hopping V_⊥, and exact n×m supercell Bloch zone-folding.",
+      defaultKPath: KPATHS.hex2d_valley,
+      subVariantKey: "heteroPair",
+      subVariants: [
+        { id: "MoSe2_WS2",  label: "MoSe₂ / WS₂ (Type-II)" },
+        { id: "MoS2_WSe2",  label: "MoS₂ / WSe₂ (Type-II)" },
+        { id: "MoS2_WS2",   label: "MoS₂ / WS₂ (Type-II)" },
+        { id: "MoSe2_WSe2", label: "MoSe₂ / WSe₂ (Type-II)" }
+      ],
+      params: [
+        { key: "heteroPair", label: "Bilayer Pair",                type: "select", val: "MoSe2_WS2", options: ["MoSe2_WS2", "MoS2_WSe2", "MoS2_WS2", "MoSe2_WSe2"] },
+        { key: "offset",     label: "Band Offset ΔE_off (eV)",     min: -1.5, max: 1.5,  step: 0.02,  val: 0.16 },
+        { key: "tPerpZ",     label: "Interlayer t_⊥(dz²) (eV)",    min: -0.6, max: 0.6,  step: 0.01,  val: 0.22 },
+        { key: "tPerpXY",    label: "Interlayer t_⊥(dxy) (eV)",    min: -0.3, max: 0.3,  step: 0.01,  val: -0.05 },
+        { key: "eps1A",      label: "L1 Δε₁ (d_z²) (eV)",          min: -1.0, max: 1.0,  step: 0.02,  val: 0.00 },
+        { key: "eps2A",      label: "L1 Δε₂ (d_xy/x²−y²) (eV)",    min: -1.0, max: 1.0,  step: 0.02,  val: 0.00 },
+        { key: "eps1B",      label: "L2 Δε₁ (d_z²) (eV)",          min: -1.0, max: 1.0,  step: 0.02,  val: -0.25 },
+        { key: "eps2B",      label: "L2 Δε₂ (d_xy/x²−y²) (eV)",    min: -1.0, max: 1.0,  step: 0.02,  val: 0.10 },
+        { key: "sc1",        label: "Layer 1 Hopping Scale (×)",   min: 0.65, max: 1.45, step: 0.02,  val: 1.00 },
+        { key: "sc2",        label: "Layer 2 Hopping Scale (×)",   min: 0.65, max: 1.45, step: 0.02,  val: 1.00 }
+      ],
+      build(p, extra) {
+        const pairStr = String(p.heteroPair || "MoSe2_WS2");
+        const parts = pairStr.split("_");
+        const key1 = TMD_TNN_PRESETS[p.layer1 || parts[0]] ? (p.layer1 || parts[0]) : "MoSe2";
+        const key2 = TMD_TNN_PRESETS[p.layer2 || parts[1]] ? (p.layer2 || parts[1]) : "WS2";
+        const m1 = TMD_TNN_PRESETS[key1] || TMD_TNN_PRESETS.MoSe2;
+        const m2 = TMD_TNN_PRESETS[key2] || TMD_TNN_PRESETS.WS2;
+        const a1 = (TMD_PRESETS[key1] || TMD_PRESETS.MoSe2).a;
+        const a2 = (TMD_PRESETS[key2] || TMD_PRESETS.WS2).a;
+        const aLat = Number(p.a) > 1.5 ? Number(p.a) : 0.5 * (a1 + a2);
+        const is120 = Number(p.hexAngle) !== 60;
+        const s3 = Math.sqrt(3);
+        const A = is120 ? makeHexLattice120(aLat, 24.0) : makeHexLattice(aLat, 24.0);
+        const D3 = [[1, 0, 0], [0, -0.5, -0.5 * s3], [0, 0.5 * s3, -0.5]];
+        const D3T = mat3T(D3), D3_2 = mat3Mul(D3, D3), D3_2T = mat3T(D3_2);
+        const NN_R  = is120 ? [[1, 0, 0], [0, 1, 0], [-1, -1, 0]] : [[1, 0, 0], [-1, 1, 0], [0, -1, 0]];
+        const NNN_R = is120 ? [[1, 2, 0], [-2, -1, 0], [1, -1, 0]] : [[-1, 2, 0], [-1, -1, 0], [2, -1, 0]];
+        const TNN_R = is120 ? [[2, 0, 0], [0, 2, 0], [-2, -2, 0]] : [[2, 0, 0], [-2, 2, 0], [0, -2, 0]];
+
+        const hoppings = [];
+        const addLayer = (m, orbOff, sc) => {
+          const addMatPair = (R, M3) => {
+            const mR = [-R[0], -R[1], -R[2]];
+            for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+              const v = M3[i][j] * sc;
+              if (Math.abs(v) > 1e-12) {
+                hoppings.push({ a: orbOff + i, b: orbOff + j, R, re: v, im: 0 });
+                hoppings.push({ a: orbOff + j, b: orbOff + i, R: mR, re: v, im: 0 });
+              }
+            }
+          };
+          const addC3 = (Rs, E1) => {
+            addMatPair(Rs[0], E1);
+            addMatPair(Rs[1], mat3Mul(mat3Mul(D3, E1), D3T));
+            addMatPair(Rs[2], mat3Mul(mat3Mul(D3_2, E1), D3_2T));
+          };
+          addC3(NN_R,  [[m.t0, m.t1, m.t2], [-m.t1, m.t11, m.t12], [m.t2, -m.t12, m.t22]]);
+          addC3(NNN_R, [[m.r0, 0, m.r1], [0, m.r11, 0], [m.r2, 0, m.r22]]);
+          addC3(TNN_R, [[m.u0, m.u1, m.u2], [-m.u1, m.u11, m.u12], [m.u2, -m.u12, m.u22]]);
+        };
+
+        const sc1 = Number(p.sc1 ?? 1.0), sc2 = Number(p.sc2 ?? 1.0);
+        addLayer(m1, 0, sc1);
+        addLayer(m2, 3, sc2);
+
+        // Interlayer vdW coupling V_perp between Layer 1 (0,1,2) and Layer 2 (3,4,5)
+        const tz = Number(p.tPerpZ ?? 0.22);
+        const txy = Number(p.tPerpXY ?? -0.05);
+        if (Math.abs(tz) > 1e-10) hoppings.push({ a: 0, b: 3, R: [0, 0, 0], re: tz, im: 0, addHermitian: true });
+        if (Math.abs(txy) > 1e-10) {
+          hoppings.push({ a: 1, b: 4, R: [0, 0, 0], re: txy, im: 0, addHermitian: true });
+          hoppings.push({ a: 2, b: 5, R: [0, 0, 0], re: txy, im: 0, addHermitian: true });
+        }
+
+        const off = Number(p.offset ?? 0.16);
+        const e1A = m1.eps1 + Number(p.eps1A ?? 0);
+        const e2A = m1.eps2 + Number(p.eps2A ?? 0);
+        const e1B = m2.eps1 + Number(p.eps1B ?? -0.25) + off;
+        const e2B = m2.eps2 + Number(p.eps2B ?? 0.10) + off;
+        const basePert = (extra && extra.perturbations) || {};
+        const wantSpin = Boolean(p.spinful || basePert.spinful || Math.abs(Number(basePert.lambdaSoc) || 0) > 1e-9);
+        const sp1 = key1.startsWith("W") ? "W" : "Mo";
+        const sp2 = key2.startsWith("W") ? "W" : "Mo";
+        const fold = Array.isArray(p.supercellFold) && p.supercellFold.length === 3 ? p.supercellFold : [1, 1, 1];
+
+        return {
+          dim: 2,
+          spinful: wantSpin,
+          supercellFold: fold,
+          lattice: A,
+          sites: [
+            {
+              species: sp1, label: `${key1} (${sp1})`, sublattice: key1, socScale: (m1.lambdaSoc || 0.08) / 0.08,
+              frac: [1 / 3, 2 / 3, 0.36],
+              orbitals: [{ orb: "dz2", onsite: e1A }, { orb: "dxy", onsite: e2A }, { orb: "dx2-y2", onsite: e2A }]
+            },
+            {
+              species: sp2, label: `${key2} (${sp2})`, sublattice: key2, socScale: (m2.lambdaSoc || 0.08) / 0.08,
+              frac: [1 / 3, 2 / 3, 0.64],
+              orbitals: [{ orb: "dz2", onsite: e1B }, { orb: "dxy", onsite: e2B }, { orb: "dx2-y2", onsite: e2B }]
+            }
+          ],
+          hoppings,
+          rashbaBonds: NN_R.map(R => ({ siteA: 0, siteB: 0, R, addHermitian: true }))
+            .concat(NN_R.map(R => ({ siteA: 1, siteB: 1, R, addHermitian: true }))),
+          defaultFilling: wantSpin ? 4 : 2,
+          ...extra,
+          perturbations: {
+            ...basePert,
+            spinful: wantSpin,
+            lambdaSoc: wantSpin ? (Number(basePert.lambdaSoc) || 0.08) : 0
+          }
+        };
+      }
     }
   ];
 
@@ -1357,13 +1484,90 @@
     return { shells, r1NN: r1, r2NN: Math.min(6.2, r2), r3NN: Math.min(7.2, r3), hasInversion };
   }
 
+  // ---- Automatic Exact Supercell / Primitive-Cell Reduction Detector ----
+  // Detects if an uploaded N-atom supercell (e.g. 54-atom 3x3 WS2/MoSe2) is an exact n1 x n2 x n3
+  // commensurate repetition of a smaller primitive unit cell (within 0.18 A relaxation tolerance).
+  function detectSupercellReduction(struct, tolAng = 0.18) {
+    const P = global.TB_PHYSICS;
+    if (!struct?.lattice || !Array.isArray(struct.atoms) || struct.atoms.length < 4) {
+      return { fold: [1, 1, 1], factor: 1, primStruct: struct };
+    }
+    const A = struct.lattice;
+    const atoms = struct.atoms.map(a => {
+      const el = String(a.el || a.element || "X").replace(/[^A-Za-z]/g, "");
+      const sym = el ? el[0].toUpperCase() + el.slice(1).toLowerCase() : "X";
+      const f = a.frac || [0, 0, 0];
+      return { el: sym, frac: [((f[0] % 1) + 1) % 1, ((f[1] % 1) + 1) % 1, ((f[2] % 1) + 1) % 1] };
+    });
+    const N = atoms.length;
+
+    const checkShift = (sx, sy, sz) => {
+      for (let i = 0; i < N; i++) {
+        const ai = atoms[i];
+        const tx = (ai.frac[0] + sx) % 1, ty = (ai.frac[1] + sy) % 1, tz = (ai.frac[2] + sz) % 1;
+        let found = false;
+        for (let j = 0; j < N; j++) {
+          if (atoms[j].el !== ai.el) continue;
+          let dx = atoms[j].frac[0] - tx; dx -= Math.round(dx);
+          let dy = atoms[j].frac[1] - ty; dy -= Math.round(dy);
+          let dz = atoms[j].frac[2] - tz; dz -= Math.round(dz);
+          const dc = P.fracToCart(A, [dx, dy, dz]);
+          if (P.vNorm(dc) <= tolAng) { found = true; break; }
+        }
+        if (!found) return false;
+      }
+      return true;
+    };
+
+    // Prioritize largest commensurate factor first (4x4, 3x3, 2x2, 3x2, 2x3, 3x1, 1x3, 2x1, 1x2, 2x2x2)
+    const candidates = [
+      [4, 4, 1], [3, 3, 1], [2, 2, 2], [3, 2, 1], [2, 3, 1],
+      [2, 2, 1], [4, 1, 1], [1, 4, 1], [3, 1, 1], [1, 3, 1],
+      [2, 1, 1], [1, 2, 1], [1, 1, 2]
+    ];
+    for (const [nx, ny, nz] of candidates) {
+      const fac = nx * ny * nz;
+      if (N % fac !== 0 || N / fac < 2) continue;
+      if (nx > 1 && !checkShift(1 / nx, 0, 0)) continue;
+      if (ny > 1 && !checkShift(0, 1 / ny, 0)) continue;
+      if (nz > 1 && !checkShift(0, 0, 1 / nz)) continue;
+
+      const Aprim = [P.vScale(A[0], 1 / nx), P.vScale(A[1], 1 / ny), P.vScale(A[2], 1 / nz)];
+      const primAtoms = [];
+      for (let i = 0; i < N; i++) {
+        const ai = atoms[i];
+        const fp = [(ai.frac[0] * nx) % 1, (ai.frac[1] * ny) % 1, (ai.frac[2] * nz) % 1];
+        let dup = false;
+        for (let k = 0; k < primAtoms.length; k++) {
+          if (primAtoms[k].el !== ai.el) continue;
+          let dx = primAtoms[k].frac[0] - fp[0]; dx -= Math.round(dx);
+          let dy = primAtoms[k].frac[1] - fp[1]; dy -= Math.round(dy);
+          let dz = primAtoms[k].frac[2] - fp[2]; dz -= Math.round(dz);
+          if (P.vNorm(P.fracToCart(Aprim, [dx, dy, dz])) <= tolAng * 1.35) { dup = true; break; }
+        }
+        if (!dup) primAtoms.push({ el: ai.el, frac: fp });
+      }
+      if (primAtoms.length === N / fac) {
+        return {
+          fold: [nx, ny, nz],
+          factor: fac,
+          primStruct: { comment: struct.comment || "Primitive", lattice: Aprim, atoms: primAtoms }
+        };
+      }
+    }
+    return { fold: [1, 1, 1], factor: 1, primStruct: struct };
+  }
+
   // ---- Intelligent Crystal Fingerprint & Material Family Classifier ----
   function classifyCrystalStructure(struct, dftMeta = {}) {
     const P = global.TB_PHYSICS;
-    const A = struct.lattice;
-    const atoms = struct.atoms || [];
+    const scInfo = detectSupercellReduction(struct);
+    const effStruct = scInfo.factor > 1 ? scInfo.primStruct : struct;
+    const A = effStruct.lattice;
+    const atoms = effStruct.atoms || [];
+    const origAtoms = struct.atoms || [];
     const counts = {};
-    atoms.forEach(a => {
+    origAtoms.forEach(a => {
       const el = String(a.el || a.element || "X").replace(/[^A-Za-z]/g, "");
       const sym = el ? el[0].toUpperCase() + el.slice(1).toLowerCase() : "X";
       counts[sym] = (counts[sym] || 0) + 1;
@@ -1433,10 +1637,11 @@
       { id: "frontier_sk",  label: "Frontier Minimal SK (Fast Near-EF)" }
     ];
 
+    let recommendedHetero = null;
     if (dim === 2 && isHex && atoms.length === 3 && tmList.length === 1 && chalcList.length >= 1) {
       if (chalcList.length === 1 && ["Mo","W"].includes(tmList[0]) && ["S","Se"].includes(chalcList[0])) {
         family = "2H_TMD";
-        familyLabel = `2H-${tmList[0]}${chalcList[0]}₂ Monolayer TMD`;
+        familyLabel = `2H-${tmList[0]}${chalcList[0]}₂ Monolayer TMD${scInfo.factor > 1 ? ` (${scInfo.fold[0]}×${scInfo.fold[1]} Supercell)` : ""}`;
         recommendedPresetKey = `${tmList[0]}${chalcList[0]}2`;
         recommendedMethod = "effective_tmd";
         availableMethods.unshift({ id: "effective_tmd", label: `3-Band ${tmList[0]}-d + SOC (TNN Frontier Fit)` });
@@ -1446,6 +1651,36 @@
         recommendedPresetKey = tmList[0] === "W" ? "WS2" : "MoS2";
         recommendedMethod = "effective_tmd";
         availableMethods.unshift({ id: "effective_tmd", label: `3-Band ${tmList[0]}-d + SOC + Rashba (TNN Frontier)` });
+      }
+    } else if (dim === 2 && isHex && atoms.length === 6 && tmList.length >= 1 && tmList.every(t => ["Mo", "W"].includes(t)) && chalcList.length >= 1) {
+      // Check if 2 vertically separated MX2 monolayers (vdW Bilayer / Heterostructure!)
+      const tmAtoms = atoms.filter(a => ["Mo", "W"].includes(a.el)).map(a => ({ ...a, z: (((a.frac[2] % 1) + 1) % 1) * cLen }));
+      const chAtoms = atoms.filter(a => CHALC_SET.has(a.el)).map(a => ({ ...a, z: (((a.frac[2] % 1) + 1) % 1) * cLen }));
+      if (tmAtoms.length === 2 && chAtoms.length === 4) {
+        let dzTm = Math.abs(tmAtoms[0].z - tmAtoms[1].z);
+        dzTm = Math.min(dzTm, cLen - dzTm);
+        if (dzTm >= 4.0) {
+          tmAtoms.sort((u, v) => u.z - v.z);
+          const layerKeyFor = (tm) => {
+            const nearCh = chAtoms.filter(ch => {
+              let dz = Math.abs(ch.z - tm.z); dz = Math.min(dz, cLen - dz);
+              return dz < 2.6;
+            });
+            const chEl = nearCh.length ? nearCh[0].el : (chalcList[0] || "S");
+            const k = `${tm.el}${chEl}2`;
+            return TMD_TNN_PRESETS[k] ? k : (tm.el === "W" ? "WS2" : "MoS2");
+          };
+          const l1 = layerKeyFor(tmAtoms[0]);
+          const l2 = layerKeyFor(tmAtoms[1]);
+          family = "TMD_HETEROSTRUCTURE";
+          familyLabel = `2D vdW Bilayer ${l2} / ${l1} Heterostructure${scInfo.factor > 1 ? ` (${scInfo.fold[0]}×${scInfo.fold[1]} Supercell)` : ""}`;
+          recommendedHetero = { layer1: l1, layer2: l2, fold: scInfo.fold, aPrim: aLen };
+          recommendedMethod = "effective_tmd_hetero";
+          availableMethods.unshift({
+            id: "effective_tmd_hetero",
+            label: `6-Band ${l1}/${l2} vdW Bilayer TNN${scInfo.factor > 1 ? ` (${scInfo.fold[0]}×${scInfo.fold[1]} Folded)` : ""}`
+          });
+        }
       }
     } else if (dim === 2 && isHex && atoms.length >= 6 && atoms.length <= 8 && tmList.length === 1 && (species.includes("Si") || species.includes("Ge")) && pnictList.length >= 1) {
       family = "MA2Z4";
@@ -1479,14 +1714,15 @@
       familyLabel = `2D Magnetic ${formulaFull} Layer`;
     }
 
-    const shellInfo = analyzeCrystalShells(struct);
+    const shellInfo = analyzeCrystalShells(effStruct);
     const tags = [
       `${dim}D ${bravais}`,
-      `${atoms.length} atoms`,
+      scInfo.factor > 1 ? `${origAtoms.length} atoms (${scInfo.fold[0]}×${scInfo.fold[1]} → ${atoms.length} prim)` : `${origAtoms.length} atoms`,
       dim === 2 ? `${vacuumA.toFixed(1)} Å vac` : `a=${aLen.toFixed(2)} Å`,
       shellInfo.hasInversion ? "Centrosymmetric (P)" : "Broken Inversion (¬P)"
     ];
-    if (isJanus) tags.push("Janus / Rashba");
+    if (isJanus && family !== "TMD_HETEROSTRUCTURE") tags.push("Janus / Rashba");
+    if (family === "TMD_HETEROSTRUCTURE") tags.push("Type-II vdW Bilayer");
     if (hasDftSoc) tags.push("SOC Enabled (DFT)");
     else if (hasHeavySOC) tags.push(`SOC λ≈${maxSoc.toFixed(2)} eV`);
     if (hasMagnetic) tags.push("Spin-Polarized");
@@ -1496,6 +1732,8 @@
       dim, bravais, aLen, bLen, cLen, gamDeg, hexAngle, vacuumA,
       isHex, isJanus, hasHeavySOC, hasDftSoc, hasMagnetic, maxSoc,
       hasInversion: shellInfo.hasInversion, shellInfo,
+      supercellFold: scInfo.fold, supercellFactor: scInfo.factor, primStruct: effStruct,
+      recommendedHetero,
       family, familyLabel, tags,
       recommendedMethod, recommendedBasis, recommendedPresetKey,
       availableMethods, kPath
@@ -1597,17 +1835,20 @@
   function buildCustomModelFromStructure(struct, opts = {}) {
     const P = global.TB_PHYSICS;
     if (!struct || !struct.lattice || !struct.atoms || !struct.atoms.length) return null;
-    const A = struct.lattice.map(v => [...v]);
     const recognition = opts.recognition || classifyCrystalStructure(struct, opts.dftMeta || {});
-    const shellInfo = recognition.shellInfo || analyzeCrystalShells(struct);
+    const scFold = recognition.supercellFactor > 1 ? recognition.supercellFold : [1, 1, 1];
+    const workStruct = (recognition.supercellFactor > 1 && recognition.primStruct) ? recognition.primStruct : struct;
+    const A = workStruct.lattice.map(v => [...v]);
+    const shellInfo = recognition.shellInfo || analyzeCrystalShells(workStruct);
     const shellMode = opts.shellMode || "1nn"; // "1nn" | "2nn" | "3nn" | "custom"
     const overlapStrength = Math.max(0, Math.min(0.35, Number(opts.overlapStrength) || 0));
-    const smartCut = guessSmartCutoff(struct);
+    const smartCut = guessSmartCutoff(workStruct);
     const autoCut = shellMode === "3nn" ? Math.max(smartCut, shellInfo.r3NN)
       : shellMode === "2nn" ? Math.max(smartCut, shellInfo.r2NN)
       : smartCut;
     const cutoff = Math.max(1.2, Math.min(7.5, shellMode === "custom" ? (Number(opts.cutoff) || smartCut) : (opts.cutoff != null ? Number(opts.cutoff) : autoCut)));
-    const maxAtoms = Math.min(struct.atoms.length, 24);
+    // Keep ALL atoms up to 64 (never truncate away transition metals in supercells/heterostructures!)
+    const maxAtoms = Math.min(workStruct.atoms.length, 64);
     const basisMode = opts.basisMode || "auto"; // auto | minimal | sp3 | d5_p | spd | custom
     const speciesBasis = opts.speciesBasis || {}; // { Mo: "d3", S: "p", ... }
     const onsiteShift = opts.onsiteShift || {};   // { Mo: 0.0, S: 0.0, ... }
@@ -1615,10 +1856,10 @@
     const channelScales = opts.channelScales || { pp: 1.0, pd: 1.0, dd: 1.0 };
     const skOverrides = opts.skOverrides || null;
 
-    const { dim, kPath } = detectDimAndKPath(A, struct.atoms);
+    const { dim, kPath } = detectDimAndKPath(A, workStruct.atoms);
 
     // Center mean atomic on-site energy around 0 eV so band window is clean & intuitive
-    const uniqueSpecies = [...new Set(struct.atoms.slice(0, maxAtoms).map(a => a.el || a.element || "X"))];
+    const uniqueSpecies = [...new Set(workStruct.atoms.slice(0, maxAtoms).map(a => a.el || a.element || "X"))];
     const resolvedBasis = {};
     uniqueSpecies.forEach(sp => {
       if (speciesBasis[sp] && BASIS_PRESETS[speciesBasis[sp]]) {
@@ -1633,16 +1874,16 @@
       } else if (basisMode === "spd") {
         resolvedBasis[sp] = getAtomicTB(sp).rd > 0.2 ? "spd" : "sp3";
       } else {
-        // Smart compact "auto": realistic valence orbitals while keeping total N <= 32 for crisp real-time solving
+        // Smart compact "auto": realistic valence orbitals while keeping total N manageable for fast real-time solving
         const at = getAtomicTB(sp);
-        resolvedBasis[sp] = maxAtoms > 8 ? (at.rd > 0.2 ? "d3" : (at.Z <= 2 ? "s" : "pz")) : at.def;
+        resolvedBasis[sp] = maxAtoms > 12 ? (at.rd > 0.2 ? "d3" : (at.Z <= 2 ? "s" : "pz")) : (maxAtoms > 8 ? (at.rd > 0.2 ? "d3" : (at.Z <= 2 ? "s" : "pz")) : at.def);
       }
     });
 
     // Compute average on-site energy across chosen active orbitals to center E=0 near valence band
     let sumOnsite = 0, cntOnsite = 0;
     for (let i = 0; i < maxAtoms; i++) {
-      const sp = struct.atoms[i].el || struct.atoms[i].element || "X";
+      const sp = workStruct.atoms[i].el || workStruct.atoms[i].element || "X";
       const at = getAtomicTB(sp);
       const orbs = BASIS_PRESETS[resolvedBasis[sp]] || ["pz"];
       orbs.forEach(o => {
@@ -1654,7 +1895,7 @@
 
     const sites = [];
     for (let i = 0; i < maxAtoms; i++) {
-      const atRaw = struct.atoms[i];
+      const atRaw = workStruct.atoms[i];
       const sp = atRaw.el || atRaw.element || "X";
       const at = getAtomicTB(sp);
       const bKey = resolvedBasis[sp];
@@ -1768,6 +2009,7 @@
       spec: {
         dim,
         nonOrthogonal: overlapStrength > 1e-4,
+        supercellFold: scFold,
         lattice: A,
         sites,
         hoppings,
@@ -2276,6 +2518,7 @@
     getAtomicTB,
     computeHarrisonSK,
     analyzeCrystalShells,
+    detectSupercellReduction,
     classifyCrystalStructure,
     guessSmartCutoff,
     detectDimAndKPath,
