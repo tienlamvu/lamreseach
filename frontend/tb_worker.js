@@ -5,11 +5,11 @@
 // Optical Conductivity / Circular Dichroism, and DFT-to-TB Parameter Fitting.
 // ============================================================================
 
-importScripts("tb_physics_core.js?v=436", "tb_models.js?v=436");
+importScripts("tb_physics_core.js?v=437", "tb_models.js?v=437");
 
 self.onmessage = function (ev) {
   const msg = ev.data || {};
-  const { id, type, spec, kPath, nPerSeg, surfaceOpts, dosOpts, kf, topoOpts, ribbonOpts, opticsOpts, fitOpts } = msg;
+  const { id, type, spec, kPath, nPerSeg, surfaceOpts, dosOpts, kf, topoOpts, ribbonOpts, opticsOpts, fitOpts, validateOpts } = msg;
   const t0 = performance.now();
   try {
     let result;
@@ -33,8 +33,10 @@ self.onmessage = function (ev) {
       result = self.TB_PHYSICS.computeRibbon(spec, ribbonOpts || {});
     } else if (type === "solve_optics") {
       result = self.TB_PHYSICS.computeOptics(spec, opticsOpts || {});
+    } else if (type === "validate_model") {
+      result = self.TB_PHYSICS.computeValidationScorecard(spec, validateOpts || { kPath });
     } else if (type === "run_fit") {
-      const { modelId, baseParams, extraPert, customModel, fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter } = fitOpts || {};
+      const { modelId, baseParams, extraPert, customModel, fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter, algorithm, gapWeight, crossingAware } = fitOpts || {};
       const buildSpecFn = (candMap) => {
         if (modelId === "custom_crystal" && customModel && customModel.struct) {
           const skScale = candMap.skScale != null ? candMap.skScale : (customModel.skScale || 1.0);
@@ -48,6 +50,8 @@ self.onmessage = function (ev) {
           });
           const built = self.TB_MODELS.buildCustomModelFromStructure(customModel.struct, {
             cutoff: customModel.cutoff,
+            shellMode: customModel.shellMode || "1nn",
+            overlapStrength: customModel.overlapStrength || 0,
             basisMode: customModel.basisMode,
             speciesBasis: customModel.speciesBasis,
             onsiteShift,
@@ -61,7 +65,7 @@ self.onmessage = function (ev) {
         return m.build(merged, extraPert || {});
       };
       const fitRes = self.TB_PHYSICS.runParameterFit(buildSpecFn, {
-        fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter
+        fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter, algorithm, gapWeight, crossingAware
       });
       const fittedSpec = buildSpecFn(fitRes.fittedParams);
       const fittedBands = self.TB_PHYSICS.computeBandPath(fittedSpec, kPath, nPerSeg || 48);

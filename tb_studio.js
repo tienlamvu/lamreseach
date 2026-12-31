@@ -87,11 +87,13 @@
     opticsBusy: false,
     opticsOpts: { mode: "linear", nk: 24, gamma: 0.055, wMax: 5.5, nMap: 32 },
 
-    // Phase 3B: DFT-to-TB Parameter Fitting
+    // Phase 3B: DFT-to-TB Parameter Fitting (Global DE + Local Polish) & 4-Pillar Validation
     fitRef: null,      // { source, label, kDist, ksFrac, refBands: [{tbBandIdx, energies}] }
     fitResult: null,   // { initialRmseMeV, finalRmseMeV, energyShift, evalCount, fittedParams, history, fittedBands }
     fitBusy: false,
-    fitOpts: { autoShift: true, eMin: -3.0, eMax: 3.5, maxIter: 180, bandScope: "frontier", selectedKeys: {} },
+    fitOpts: { autoShift: true, eMin: -3.0, eMax: 3.5, maxIter: 180, bandScope: "frontier", algorithm: "de_hybrid", gapWeight: 2.5, crossingAware: true, selectedKeys: {} },
+    validation: null,
+    validationBusy: false,
 
     // Recognized Uploaded CASTEP/VASP Crystal & Multi-Method Context
     uploadedCrystal: null, // { struct, recognition, dftKind, folderName, activeMethod, hasDftBands }
@@ -210,7 +212,7 @@
     if (_workerFailed || typeof Worker === "undefined") return null;
     if (_worker) return _worker;
     try {
-      _worker = new Worker("tb_worker.js?v=436");
+      _worker = new Worker("tb_worker.js?v=437");
       _worker.onmessage = handleWorkerMessage;
       _worker.onerror = () => {
         _workerFailed = true;
@@ -230,7 +232,7 @@
 
   function handleWorkerMessage(ev) {
     const msg = ev.data || {};
-    const isAux = msg.type === "solve_topology" || msg.type === "solve_ribbon" || msg.type === "solve_optics" || msg.type === "run_fit";
+    const isAux = msg.type === "solve_topology" || msg.type === "solve_ribbon" || msg.type === "solve_optics" || msg.type === "run_fit" || msg.type === "validate_model";
     if (isAux) {
       if (msg.id !== _auxReqId) return;
       STATE.lastElapsedMs = msg.elapsedMs || 0;
@@ -238,6 +240,7 @@
       if (msg.type === "solve_ribbon") STATE.ribbonBusy = false;
       if (msg.type === "solve_optics") STATE.opticsBusy = false;
       if (msg.type === "run_fit") STATE.fitBusy = false;
+      if (msg.type === "validate_model") STATE.validationBusy = false;
       if (!msg.ok) {
         STATE.lastError = msg.error || "Solver error";
         notify(`Tight-Binding solver notice: ${STATE.lastError}`, "error");
@@ -254,6 +257,10 @@
       } else if (msg.type === "solve_optics") {
         STATE.optics = msg.result;
         if (STATE.activeSubTab === "optics") drawOpticsCanvases();
+      } else if (msg.type === "validate_model") {
+        STATE.validation = msg.result;
+        renderValidationScorecardBox();
+        notify(`🔬 4-Pillar Validation complete: ${msg.result.scorePct}% (${msg.result.passCount}/${msg.result.totalCount} checks passed).`, msg.result.scorePct >= 80 ? "success" : "info");
       } else if (msg.type === "run_fit") {
         STATE.fitResult = msg.result;
         const shouldAutoApply = Boolean(STATE._autoApplyNextFit && msg.result.finalRmseMeV < msg.result.initialRmseMeV);
@@ -262,7 +269,7 @@
           applyFittedParamsToActiveModel(false);
         }
         if (STATE.activeSubTab === "fit") drawFitCanvases();
-        notify(`🎯 Fit converged: RMSE ${msg.result.initialRmseMeV.toFixed(1)} → ${msg.result.finalRmseMeV.toFixed(2)} meV (${msg.result.evalCount} evals)${shouldAutoApply ? " — applied to all tabs!" : "."}`, "success");
+        notify(`🎯 Fit converged (${msg.result.algorithmUsed || "Hybrid"}): RMSE ${msg.result.initialRmseMeV.toFixed(1)} → ${msg.result.finalRmseMeV.toFixed(2)} meV (${msg.result.evalCount} evals)${shouldAutoApply ? " — applied to all tabs!" : "."}`, "success");
       }
       renderKpis();
       return;
@@ -357,6 +364,7 @@
     STATE.optics = null;
     STATE.fitRef = null;
     STATE.fitResult = null;
+    STATE.validation = null;
     STATE.fitOpts.selectedKeys = {};
     STATE.pert.strain = { exx: 0, eyy: 0, ezz: 0, exy: 0 };
     STATE.pert.lambdaSoc = 0;
@@ -583,6 +591,8 @@
       customModel: STATE.modelId === "custom_crystal" && STATE.customModel ? {
         struct: STATE.customModel.struct,
         cutoff: STATE.customModel.cutoff,
+        shellMode: STATE.customModel.shellMode || "1nn",
+        overlapStrength: STATE.customModel.overlapStrength || 0,
         basisMode: STATE.customModel.basisMode,
         speciesBasis: STATE.customModel.speciesBasis,
         onsiteShift: STATE.customModel.onsiteShift,
@@ -595,12 +605,18 @@
       autoShift: STATE.fitOpts.autoShift,
       eMin: STATE.fitOpts.eMin,
       eMax: STATE.fitOpts.eMax,
-      maxIter: STATE.fitOpts.maxIter
+      maxIter: STATE.fitOpts.maxIter,
+      algorithm: STATE.fitOpts.algorithm || "de_hybrid",
+      gapWeight: Number(STATE.fitOpts.gapWeight ?? 2.5),
+      crossingAware: STATE.fitOpts.crossingAware !== false
     };
 
     STATE.fitBusy = true;
+    const algoLabel = fitOpts.algorithm === "de_only" ? "Differential Evolution Global"
+      : fitOpts.algorithm === "local_fast" ? "Fast Nelder–Mead / Powell"
+      : "Differential Evolution + Local Polish";
     const stEl = document.getElementById("tb-fit-status");
-    if (stEl) stEl.textContent = `Running Nelder–Mead + Pattern Polish (${fitParams.length} params, ${fitOpts.maxIter} iters)...`;
+    if (stEl) stEl.textContent = `Running ${algoLabel} (${fitParams.length} params)...`;
     const id = ++_auxReqId;
     const w = ensureWorker();
     if (w) {
@@ -619,7 +635,9 @@
               const onsiteShift = Object.assign({}, STATE.customModel.onsiteShift || {});
               Object.keys(candMap).forEach(k => { if (k.startsWith("onsite_")) onsiteShift[k.slice(7)] = candMap[k]; });
               const built = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
-                cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
+                cutoff: STATE.customModel.cutoff, shellMode: STATE.customModel.shellMode || "1nn",
+                overlapStrength: STATE.customModel.overlapStrength || 0,
+                basisMode: STATE.customModel.basisMode,
                 speciesBasis: STATE.customModel.speciesBasis, onsiteShift, skScale, channelScales
               });
               return Object.assign({}, built.spec, extraPert);
@@ -641,6 +659,66 @@
           renderKpis();
         } catch (err) { STATE.fitBusy = false; STATE.lastError = err.message; renderKpis(); }
       }, 15);
+    }
+  }
+
+  function runValidationScorecardJob() {
+    // If on Tab 7 with a fresh fitted result, validate the fitted spec directly; otherwise validate active spec!
+    let spec = buildActiveSpec();
+    if (STATE.activeSubTab === "fit" && STATE.fitResult?.fittedParams && STATE.fitResult?.fittedBands) {
+      try {
+        const fp = STATE.fitResult.fittedParams;
+        if (STATE.modelId === "custom_crystal" && STATE.customModel?.struct) {
+          const cs = Object.assign({ pp: 1, pd: 1, dd: 1 }, STATE.customModel.channelScales || {});
+          if (fp.ppScale != null) cs.pp = fp.ppScale;
+          if (fp.pdScale != null) cs.pd = fp.pdScale;
+          if (fp.ddScale != null) cs.dd = fp.ddScale;
+          const os = Object.assign({}, STATE.customModel.onsiteShift || {});
+          Object.keys(fp).forEach(k => { if (k.startsWith("onsite_")) os[k.slice(7)] = fp[k]; });
+          const built = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
+            cutoff: STATE.customModel.cutoff, shellMode: STATE.customModel.shellMode || "1nn",
+            overlapStrength: STATE.customModel.overlapStrength || 0, basisMode: STATE.customModel.basisMode,
+            speciesBasis: STATE.customModel.speciesBasis, onsiteShift: os,
+            skScale: fp.skScale ?? STATE.customModel.skScale, channelScales: cs
+          });
+          spec = Object.assign({}, built.spec, { gauge: STATE.pert.gauge, strain: { ...STATE.pert.strain }, perturbations: spec.perturbations });
+        } else {
+          const m = global.TB_MODELS.getModelById(STATE.modelId);
+          spec = m.build(Object.assign({}, STATE.params, fp), { gauge: STATE.pert.gauge, strain: { ...STATE.pert.strain }, perturbations: spec.perturbations });
+        }
+      } catch (_) {}
+    }
+    let dftGapEv = null;
+    if (STATE.fitRef?.refBands?.length >= 2) {
+      const refBands = STATE.fitRef.refBands;
+      const nOcc = STATE.compiled?.defaultFilling || Math.floor(refBands.length / 2);
+      const vb = refBands.find(b => b.tbBandIdx === nOcc - 1) || refBands[Math.max(0, Math.floor(refBands.length / 2) - 1)];
+      const cb = refBands.find(b => b.tbBandIdx === nOcc) || refBands[Math.min(refBands.length - 1, Math.floor(refBands.length / 2))];
+      if (vb && cb && vb.energies?.length && cb.energies?.length) {
+        const vMax = Math.max(...vb.energies.filter(Number.isFinite));
+        const cMin = Math.min(...cb.energies.filter(Number.isFinite));
+        if (Number.isFinite(vMax) && Number.isFinite(cMin)) dftGapEv = Math.max(0, cMin - vMax);
+      }
+    }
+    const valOpts = { kPath: STATE.kPath, dftGapEv };
+    STATE.validationBusy = true;
+    renderValidationScorecardBox();
+    const id = ++_auxReqId;
+    const w = ensureWorker();
+    if (w) {
+      w.postMessage({ id, type: "validate_model", spec, valOpts });
+    } else {
+      setTimeout(() => {
+        try {
+          STATE.validation = global.TB_PHYSICS.computeValidationScorecard(spec, valOpts);
+          STATE.validationBusy = false;
+          renderValidationScorecardBox();
+        } catch (err) {
+          STATE.validationBusy = false;
+          notify(`Validation error: ${err.message}`, "error");
+          renderValidationScorecardBox();
+        }
+      }, 12);
     }
   }
 
@@ -753,10 +831,22 @@
       dict["-M"] = [-0.5, -0.5, 0];
     }
     if (STATE.compiled && STATE.compiled.dim === 3) {
-      dict["X"] = [0.5, 0, 0.5];
-      dict["-X"] = [-0.5, 0, -0.5];
-      dict["K"] = [0.375, 0.375, 0.75];
-      dict["-K"] = [-0.375, -0.375, -0.75];
+      const B = STATE.compiled.B;
+      const isSimpleCubic = Math.abs(B[0][1]) < 1e-6 && Math.abs(B[0][2]) < 1e-6 && Math.abs(B[1][2]) < 1e-6;
+      if (isSimpleCubic) {
+        dict["X"] = [0.5, 0, 0];
+        dict["-X"] = [-0.5, 0, 0];
+        dict["M"] = [0.5, 0.5, 0];
+        dict["-M"] = [-0.5, -0.5, 0];
+        dict["R"] = [0.5, 0.5, 0.5];
+        dict["-R"] = [-0.5, -0.5, -0.5];
+      } else {
+        dict["X"] = [0.5, 0, 0.5];
+        dict["-X"] = [-0.5, 0, -0.5];
+        dict["K"] = [0.375, 0.375, 0.75];
+        dict["-K"] = [-0.375, -0.375, -0.75];
+        dict["R"] = [0.5, 0.5, 0.5];
+      }
     }
 
     // Paren-aware tokenizer: preserves leading "-" in "-X"/"-K" AND spaces/commas inside "(1/3, -1/3, 0)"
@@ -812,6 +902,15 @@
       ];
     }
     if (dim === 3) {
+      const B = STATE.compiled?.B;
+      const isSimpleCubic = B && Math.abs(B[0][1]) < 1e-6 && Math.abs(B[0][2]) < 1e-6 && Math.abs(B[1][2]) < 1e-6;
+      if (isSimpleCubic) {
+        return [
+          { label: "Γ–X–M–Γ–R–X", path: "Γ-X-M-Γ-R-X" },
+          { label: "Γ–X–M–R–Γ", path: "Γ-X-M-R-Γ" },
+          { label: "X–Γ–R", path: "X-Γ-R" }
+        ];
+      }
       return [
         { label: "Γ–X–W–K–Γ–L", path: "Γ-X-W-K-Γ-L" },
         { label: "L–Γ–X–W–K", path: "L-Γ-X-W-K" },
@@ -994,8 +1093,8 @@
             </span>
           </div>
           <p style="margin:4px 0 0 0; font-size:12.5px; color:#475569;">
-            100% client-side <code>Float64Array</code> Web Worker Bloch Hamiltonian solver — Universal Harrison Slater–Koster for any crystal,
-            Wannier90 <code>*_hr.dat</code>, Berry Curvature &amp; Chern number, Nanoribbon edge states, Kubo–Greenwood Optics &amp; DFT-to-TB fitting.
+            All-in-one <code>Float64Array</code> Web Worker Tight-Binding engine — Universal 1NN/2NN/3NN Harrison Slater–Koster + Non-Orthogonal <code>S(k)</code>,
+            Wannier90 <code>*_hr.dat</code> &amp; <code>.win</code> symmetrizer, Global DE + Local DFT fitting, 4-Pillar validation &amp; 1-click export to <strong>Wannier90, PythTB, TBmodels, chinook &amp; NumPy/SciPy</strong>.
           </p>
         </div>
 
@@ -1009,8 +1108,15 @@
           <div class="tb-export-wrap">
             <button type="button" class="btn btn-outline btn-sm castep-action-btn" id="tb-btn-export-menu" aria-haspopup="true" aria-expanded="false">💾 Export ▾</button>
             <div class="tb-export-menu" id="tb-export-menu">
-              <button type="button" class="tb-export-item" id="tb-btn-export-w90">📄 Export Wannier90 (*_hr.dat)</button>
-              <button type="button" class="tb-export-item" id="tb-btn-export-py">🐍 Export Python Script (.py)</button>
+              <div class="tb-export-sec">Wannier90 Ecosystem</div>
+              <button type="button" class="tb-export-item" id="tb-btn-export-w90">📄 Wannier90 (*_hr.dat)</button>
+              <button type="button" class="tb-export-item" id="tb-btn-export-win">🧾 Wannier90 Input (.win)</button>
+              <div class="tb-export-sec">Python TB Frameworks</div>
+              <button type="button" class="tb-export-item" id="tb-btn-export-py">🐍 NumPy / SciPy Script (.py)</button>
+              <button type="button" class="tb-export-item" id="tb-btn-export-pythtb">🧩 PythTB Script (.py)</button>
+              <button type="button" class="tb-export-item" id="tb-btn-export-tbmodels">📐 TBmodels Script (.py)</button>
+              <button type="button" class="tb-export-item" id="tb-btn-export-chinook">🔭 chinook ARPES/TB (.py)</button>
+              <div class="tb-export-sec">Session Snapshot</div>
               <button type="button" class="tb-export-item" id="tb-btn-export-json">💾 Save TB Model (.json)</button>
               <button type="button" class="tb-export-item" id="tb-btn-import-json">📥 Load Saved Model (.json)</button>
             </div>
@@ -1033,18 +1139,18 @@
           <div class="castep-sidebar-head">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">
               <span style="font-weight:800; font-size:13px; color:#0f172a; white-space:nowrap;">🕸️ TB Model Library</span>
-              <span class="badge badge-blue" id="tb-basis-badge" style="white-space:nowrap;flex-shrink:0;">12 models</span>
+              <span class="badge badge-blue" id="tb-basis-badge" style="white-space:nowrap;flex-shrink:0;">${global.TB_MODELS.MODELS.length} models</span>
             </div>
             <div class="castep-sb-mode-tabs" role="tablist">
               <button type="button" id="tb-sb-tab-models" class="castep-sb-mode-btn active" role="tab">
-                📚 Models <span class="castep-sb-count-chip">12</span>
+                📚 Models <span class="castep-sb-count-chip">${global.TB_MODELS.MODELS.length}</span>
               </button>
               <button type="button" id="tb-sb-tab-pert" class="castep-sb-mode-btn" role="tab">
                 ⚡ Strain &amp; Fields
               </button>
             </div>
             <div id="tb-sb-search-wrap" style="margin-top:7px;">
-              <input type="text" id="tb-model-search" class="castep-input" placeholder="Filter models (TMD, Graphene, Si, SSH, Haldane...)" style="font-size:12px;" />
+              <input type="text" id="tb-model-search" class="castep-input" placeholder="Filter models (TMD, MA2Z4, BP, Perovskite, CrI3...)" style="font-size:12px;" />
             </div>
           </div>
 
@@ -1331,7 +1437,8 @@
     if (parsed.customModel && parsed.customModel.struct && parsed.customModel.struct.lattice && parsed.customModel.struct.atoms) {
       const cm = parsed.customModel;
       const rebuilt = M.buildCustomModelFromStructure(cm.struct, {
-        cutoff: cm.cutoff, basisMode: cm.basisMode, speciesBasis: cm.speciesBasis,
+        cutoff: cm.cutoff, shellMode: cm.shellMode || "1nn", overlapStrength: cm.overlapStrength || 0,
+        basisMode: cm.basisMode, speciesBasis: cm.speciesBasis,
         onsiteShift: cm.onsiteShift, skScale: cm.skScale, channelScales: cm.channelScales,
         tbMethod: cm.tbMethod, recognition: cm.recognition
       });
@@ -1559,7 +1666,9 @@
         schema: "lamresearch-tb-model-v1", modelId: STATE.modelId, name: getActiveModelTitle(),
         params: STATE.params, pert: STATE.pert, kPath: STATE.kPath,
         customModel: STATE.modelId === "custom_crystal" && STATE.customModel?.struct ? {
-          struct: STATE.customModel.struct, cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
+          struct: STATE.customModel.struct, cutoff: STATE.customModel.cutoff,
+          shellMode: STATE.customModel.shellMode || "1nn", overlapStrength: STATE.customModel.overlapStrength || 0,
+          basisMode: STATE.customModel.basisMode,
           speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift,
           skScale: STATE.customModel.skScale, channelScales: STATE.customModel.channelScales,
           tbMethod: STATE.customModel.tbMethod, recognition: STATE.customModel.recognition
@@ -1582,11 +1691,40 @@
       notify(`📄 Exported standard Wannier90 file (${STATE.modelId}_hr.dat).`, "success");
     });
 
+    document.getElementById("tb-btn-export-win")?.addEventListener("click", () => {
+      if (!STATE.compiled) return;
+      const hrInfo = global.TB_PHYSICS.analyzeRealSpaceHR(STATE.compiled, STATE.bands?.summary);
+      const win = global.TB_MODELS.generateWannier90Win(getActiveModelTitle(), STATE.compiled, STATE.kPath, hrInfo);
+      global.TB_PLOTS.downloadBlob(win, `${STATE.modelId}.win`, "text/plain;charset=utf-8");
+      notify(`🧾 Exported Wannier90 input (${STATE.modelId}.win) with disentanglement windows & k-path.`, "success");
+    });
+
     document.getElementById("tb-btn-export-py")?.addEventListener("click", () => {
       if (!STATE.compiled) return;
       const py = global.TB_MODELS.generatePythonScript(getActiveModelTitle(), STATE.compiled, STATE.kPath);
-      global.TB_PLOTS.downloadBlob(py, `tb_${STATE.modelId}.py`, "text/x-python;charset=utf-8");
-      notify("🐍 Exported reproducible NumPy + Matplotlib Python script.", "success");
+      global.TB_PLOTS.downloadBlob(py, `tb_${STATE.modelId}_scipy.py`, "text/x-python;charset=utf-8");
+      notify("🐍 Exported reproducible NumPy + SciPy script.", "success");
+    });
+
+    document.getElementById("tb-btn-export-pythtb")?.addEventListener("click", () => {
+      if (!STATE.compiled) return;
+      const py = global.TB_MODELS.generatePythTBScript(getActiveModelTitle(), STATE.compiled, STATE.kPath);
+      global.TB_PLOTS.downloadBlob(py, `tb_${STATE.modelId}_pythtb.py`, "text/x-python;charset=utf-8");
+      notify("🧩 Exported PythTB script (tb_model + k_path + band solve).", "success");
+    });
+
+    document.getElementById("tb-btn-export-tbmodels")?.addEventListener("click", () => {
+      if (!STATE.compiled) return;
+      const py = global.TB_MODELS.generateTBmodelsScript(getActiveModelTitle(), STATE.compiled, STATE.kPath);
+      global.TB_PLOTS.downloadBlob(py, `tb_${STATE.modelId}_tbmodels.py`, "text/x-python;charset=utf-8");
+      notify("📐 Exported TBmodels script (tbmodels.Model + Wannier90/Z2Pack ready).", "success");
+    });
+
+    document.getElementById("tb-btn-export-chinook")?.addEventListener("click", () => {
+      if (!STATE.compiled) return;
+      const py = global.TB_MODELS.generateChinookScript(getActiveModelTitle(), STATE.compiled, STATE.kPath);
+      global.TB_PLOTS.downloadBlob(py, `tb_${STATE.modelId}_chinook.py`, "text/x-python;charset=utf-8");
+      notify("🔭 Exported chinook ARPES & Tight-Binding script.", "success");
     });
   }
 
@@ -1684,6 +1822,8 @@
     const uc = STATE.uploadedCrystal;
     if (uc?.recognition?.formulaFull) {
       if (STATE.modelId === "tmd_3band") return `${uc.recognition.formulaFull} — 3-Band d + SOC${STATE.params.useTnn ? " (TNN)" : ""}`;
+      if (STATE.modelId === "mosi2n4_2d") return `${uc.recognition.formulaFull} — Septuple-Layer MA₂Z₄ 2NN d+SOC+Rashba`;
+      if (STATE.modelId === "perovskite_3d") return `${uc.recognition.formulaFull} — 14-Band Cubic Perovskite (d + O-2p)`;
       if (STATE.modelId === "graphene_pz") return `${uc.recognition.formulaFull} — Honeycomb pz TB`;
       if (STATE.modelId === "silicon_sp3s") return `${uc.recognition.formulaFull} — 10-Band sp³s* TB`;
     }
@@ -1813,6 +1953,11 @@
         `;
       }).join("");
 
+      const curShell = cm.shellMode || "1nn";
+      const curOv = Number(cm.overlapStrength) || 0;
+      const shInfo = cm.recognition?.shellInfo;
+      const shellHint = shInfo ? `1NN=${shInfo.r1NN}Å · 2NN=${shInfo.r2NN}Å · 3NN=${shInfo.r3NN}Å` : "Auto-detected shells";
+
       paramHost.innerHTML = `
         <div class="tb-param-row">
           <div class="tb-param-top"><span>Global Basis Preset</span></div>
@@ -1825,20 +1970,42 @@
           </select>
         </div>
         <div class="tb-param-row">
+          <div class="tb-param-top">
+            <span>Neighbor Shells</span>
+            <span class="tb-param-val" style="font-size:10px;color:#64748b;" title="${esc(shellHint)}">${curShell.toUpperCase()}</span>
+          </div>
+          <div class="tb-shell-bar" id="tb-cust-shells">
+            <button type="button" class="tb-shell-btn ${curShell === "1nn" ? "active" : ""}" data-shell="1nn" title="First-nearest neighbors (${shInfo ? shInfo.r1NN + " Å" : "covalent"})">1NN</button>
+            <button type="button" class="tb-shell-btn ${curShell === "2nn" ? "active" : ""}" data-shell="2nn" title="1NN + 2NN damped shell (${shInfo ? shInfo.r2NN + " Å" : "medium-range"})">1NN+2NN</button>
+            <button type="button" class="tb-shell-btn ${curShell === "3nn" ? "active" : ""}" data-shell="3nn" title="1NN + 2NN + 3NN extended shell (${shInfo ? shInfo.r3NN + " Å" : "long-range"})">1NN–3NN</button>
+          </div>
+        </div>
+        <div class="tb-param-row">
           <div class="tb-param-top"><span>Neighbor cutoff radius (Å)</span><span class="tb-param-val" id="tb-cust-cut-val">${STATE.customCutoff.toFixed(2)} Å</span></div>
-          <input type="range" class="tb-range" id="tb-cust-cut-rng" min="1.3" max="6.0" step="0.1" value="${STATE.customCutoff}" />
+          <input type="range" class="tb-range" id="tb-cust-cut-rng" min="1.3" max="7.2" step="0.1" value="${STATE.customCutoff}" />
         </div>
         <div class="tb-param-row">
           <div class="tb-param-top"><span>Harrison SK Hopping Scale (×)</span><span class="tb-param-val" id="tb-cust-sk-val">${(cm.skScale || 1.0).toFixed(2)}×</span></div>
           <input type="range" class="tb-range" id="tb-cust-sk-rng" min="0.4" max="2.0" step="0.02" value="${cm.skScale || 1.0}" />
+        </div>
+        <div class="tb-param-row">
+          <div class="tb-param-top">
+            <span>DFTB Overlap S(k)</span>
+            <span class="tb-param-val" id="tb-cust-ov-val">${curOv > 1e-4 ? `${curOv.toFixed(2)} (Non-Orth)` : "0.00 (Orth)"}</span>
+          </div>
+          <input type="range" class="tb-range" id="tb-cust-ov-rng" min="0.00" max="0.30" step="0.02" value="${curOv}" title="Enable generalized eigenvalue solver H(k)c = E S(k)c with Wolfsberg–Helmholz non-orthogonal overlap" />
         </div>
         ${speciesControls}
       `;
 
       const rebuildCustom = (overrideOpts = {}, refreshSb = false) => {
         if (!cm.struct) return;
+        const nextShell = overrideOpts.shellMode || cm.shellMode || "1nn";
+        const nextCutoff = overrideOpts.useAutoShellCut ? null : STATE.customCutoff;
         const rebuilt = M.buildCustomModelFromStructure(cm.struct, {
-          cutoff: STATE.customCutoff,
+          cutoff: nextCutoff,
+          shellMode: nextShell,
+          overlapStrength: cm.overlapStrength || 0,
           basisMode: cm.basisMode,
           speciesBasis: overrideOpts.clearSpeciesBasis ? {} : cm.speciesBasis,
           onsiteShift: cm.onsiteShift,
@@ -1848,6 +2015,7 @@
           recognition: cm.recognition
         });
         STATE.customModel = rebuilt;
+        STATE.customCutoff = rebuilt.cutoff;
         if (refreshSb) renderSidebarDynamic();
         scheduleSolve({ includeAll: STATE.activeSubTab === "surf_dos" });
         if (STATE.activeSubTab === "builder") renderBuilderTables();
@@ -1857,14 +2025,27 @@
         cm.basisMode = e.target.value;
         rebuildCustom({ clearSpeciesBasis: true }, true);
       });
+      paramHost.querySelectorAll(".tb-shell-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          cm.shellMode = btn.dataset.shell || "1nn";
+          rebuildCustom({ shellMode: cm.shellMode, useAutoShellCut: true }, true);
+        });
+      });
       document.getElementById("tb-cust-cut-rng")?.addEventListener("input", (e) => {
         STATE.customCutoff = parseFloat(e.target.value);
+        cm.shellMode = "custom";
         document.getElementById("tb-cust-cut-val").textContent = `${STATE.customCutoff.toFixed(2)} Å`;
         rebuildCustom();
       });
       document.getElementById("tb-cust-sk-rng")?.addEventListener("input", (e) => {
         cm.skScale = parseFloat(e.target.value);
         document.getElementById("tb-cust-sk-val").textContent = `${cm.skScale.toFixed(2)}×`;
+        rebuildCustom();
+      });
+      document.getElementById("tb-cust-ov-rng")?.addEventListener("input", (e) => {
+        cm.overlapStrength = parseFloat(e.target.value) || 0;
+        const lbl = document.getElementById("tb-cust-ov-val");
+        if (lbl) lbl.textContent = cm.overlapStrength > 1e-4 ? `${cm.overlapStrength.toFixed(2)} (Non-Orth)` : "0.00 (Orth)";
         rebuildCustom();
       });
       paramHost.querySelectorAll(".tb-cust-sp-basis").forEach(sel => {
@@ -1882,7 +2063,7 @@
           rebuildCustom();
         });
       });
-      refCard.innerHTML = `<div class="tb-ref-box"><div class="tb-formula-line">Universal Harrison Slater–Koster</div><div>${esc(cm.name)} · ${cm.spec.sites.length} atoms · ${cm.spec.hoppings.length} neighbor bonds (${cm.dim}D)</div><div style="font-size:10.5px;color:#64748b;margin-top:4px;">Tip: Edit atoms in Tab 1 or fit SK scale &amp; on-site shifts to DFT bands in Tab 7.</div></div>`;
+      refCard.innerHTML = `<div class="tb-ref-box"><div class="tb-formula-line">Universal Harrison Slater–Koster${curOv > 1e-4 ? " + S(k)" : ""}</div><div>${esc(cm.name)} · ${cm.spec.sites.length} atoms · ${cm.spec.hoppings.length} neighbor bonds (${cm.dim}D · ${curShell.toUpperCase()})</div><div style="font-size:10.5px;color:#64748b;margin-top:4px;">${esc(shellHint)} · Fit to DFT bands in Tab 7.</div></div>`;
       return;
     }
 
@@ -1892,6 +2073,17 @@
       Object.entries(M.TMD_PRESETS).forEach(([k, v]) => {
         const act = (STATE.params.material || "MoS2") === k;
         presetHtml += `<button type="button" class="vaspan-preset-btn ${act ? "active" : ""}" style="padding:4px 8px;width:auto;" data-tmd="${k}">${esc(v.label.split(" ")[0])}</button>`;
+      });
+    } else if (model.id === "mosi2n4_2d" && M.MA2Z4_PRESETS) {
+      Object.entries(M.MA2Z4_PRESETS).forEach(([k, v]) => {
+        const act = (STATE.params.material || "MoSi2N4") === k;
+        const formulaHtml = esc(k).replace(/(\d+)/g, "<sub>$1</sub>");
+        presetHtml += `<button type="button" class="vaspan-preset-btn ${act ? "active" : ""}" style="padding:4px 7px;width:auto;" data-ma2z4="${k}" title="${esc(v.label)}">${formulaHtml}</button>`;
+      });
+    } else if (model.id === "perovskite_3d" && M.PEROVSKITE_PRESETS) {
+      Object.entries(M.PEROVSKITE_PRESETS).forEach(([k, v]) => {
+        const act = (STATE.params.oxide || "SrTiO3") === k;
+        presetHtml += `<button type="button" class="vaspan-preset-btn ${act ? "active" : ""}" style="padding:4px 8px;width:auto;" data-perov="${k}">${fmtMathHtml(v.label.split(" ")[0])}</button>`;
       });
     } else if (model.id === "silicon_sp3s") {
       const curZb = STATE.params.crystal || "Si";
@@ -1914,6 +2106,24 @@
         STATE.params = { material: key, lambdaSoc: M.TMD_PRESETS[key]?.lambdaSoc || 0.073, rashba: 0, magZ: 0, tScale: 1.0 };
         renderSidebarDynamic();
         scheduleSolve({ immediate: true });
+      });
+    });
+    presetHost.querySelectorAll("[data-ma2z4]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.ma2z4;
+        const pr = M.MA2Z4_PRESETS[key] || {};
+        STATE.params = { material: key, lambdaSoc: pr.lambdaSoc ?? 0.065, rashba: pr.rashba ?? 0, magZ: 0, tScale: 1.0 };
+        renderSidebarDynamic();
+        scheduleSolve({ immediate: true });
+      });
+    });
+    presetHost.querySelectorAll("[data-perov]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.perov;
+        const pr = M.PEROVSKITE_PRESETS[key] || {};
+        STATE.params = { oxide: key, Vpd_s: pr.Vpd_s ?? -2.2, Vpd_p: pr.Vpd_p ?? 1.15, dq: Number(((pr.eEg ?? 2.15) - (pr.eT2g ?? 0.6)).toFixed(2)) };
+        renderSidebarDynamic();
+        scheduleSolve({ immediate: true, includeAll: true });
       });
     });
     presetHost.querySelectorAll("[data-zb]").forEach(btn => {
@@ -2116,12 +2326,15 @@
                 : `<button type="button" class="vp-mini-btn vp-mini-accent" id="tb-convert-custom-btn" title="Convert active model into an editable Universal SK crystal (add/substitute any element)">🧪 Customize Crystal</button>`}
             </div>
           </div>
-          <div class="tb-table-scroll" id="tb-sites-table-box"></div>
+          <div class="tb-table-scroll" id="tb-sites-table-box" data-keep-table-vscroll="1"></div>
         </div>
         <div class="vaspan-plot-card">
           <div class="vp-card-bar"><span class="vp-card-title">Compiled Real-Space Hopping Channels (Å, eV)</span></div>
-          <div class="tb-table-scroll" id="tb-hops-table-box"></div>
+          <div class="tb-table-scroll" id="tb-hops-table-box" data-keep-table-vscroll="1"></div>
         </div>
+      </div>
+      <div style="padding:0 12px 12px;">
+        <div class="vaspan-plot-card" id="tb-hr-diag-box"></div>
       </div>
     `;
 
@@ -2365,6 +2578,77 @@
     hBox.innerHTML = `<table class="vaspan-data-table"><thead><tr><th>Hopping Channel</th><th>|d| (Å)</th><th>t<sub>ab</sub> (eV)</th></tr></thead><tbody>` +
       (rows.length ? rows.map(r => `<tr><td class="tb-mono">${r.pair}</td><td class="tb-mono">${r.d}</td><td class="tb-mono">${r.t}</td></tr>`).join("") : `<tr><td colspan="3">No inter-site hoppings.</td></tr>`) +
       `</tbody></table>`;
+
+    renderRealSpaceHRCard();
+  }
+
+  function renderRealSpaceHRCard() {
+    const box = document.getElementById("tb-hr-diag-box");
+    if (!box || !STATE.compiled) return;
+    const hr = global.TB_PHYSICS.analyzeRealSpaceHR(STATE.compiled, STATE.bands?.summary);
+    const isW90 = STATE.modelId === "custom_crystal" && STATE.customModel?.kind === "wannier90";
+    const locCls = String(hr.localizationQuality || "").startsWith("Excellent") ? "pass"
+      : (String(hr.localizationQuality || "").startsWith("Good") ? "warn" : "fail");
+    const locShort = String(hr.localizationQuality || "").split(" (")[0] || "—";
+    const maxMag = Math.max(1e-6, ...hr.decayShells.map(s => s.maxAbs || 0));
+    const decayBarsHtml = hr.decayShells.slice(0, 7).map(sh => {
+      const pct = Math.max(4, Math.min(100, ((sh.maxAbs || 0) / maxMag) * 100));
+      return `
+        <div class="tb-hr-decay-row">
+          <span class="tb-mono" style="width:58px;color:#475569;">${Number(sh.rAng || 0).toFixed(2)} Å</span>
+          <div class="tb-hr-decay-track"><div class="tb-hr-decay-fill" style="width:${pct.toFixed(1)}%;"></div></div>
+          <span class="tb-mono" style="width:68px;text-align:right;font-weight:700;color:#0f172a;">${Number(sh.maxAbs || 0).toFixed(3)} eV</span>
+        </div>
+      `;
+    }).join("");
+
+    box.innerHTML = `
+      <div class="vp-card-bar">
+        <span class="vp-card-title">🧲 Real-Space H(R) Diagnostics, Wannier90 Symmetrizer &amp; Ecosystem Export</span>
+        <div class="vp-card-tools">
+          ${isW90 ? `<button type="button" class="vp-mini-btn vp-mini-accent" id="tb-hr-sym-btn" title="Enforce H(R) = H†(-R) Hermiticity & prune numerical noise below 1e-4 eV">⚖️ Symmetrize H(R)</button>` : ""}
+          <button type="button" class="vp-mini-btn" id="tb-hr-win-btn" title="Export Wannier90 .win input file with auto-detected disentanglement windows">🧾 .win</button>
+          <button type="button" class="vp-mini-btn" id="tb-hr-dat-btn" title="Export Wannier90 *_hr.dat real-space Hamiltonian">📄 _hr.dat</button>
+          <button type="button" class="vp-mini-btn" id="tb-hr-pythtb-btn" title="Export PythTB script">🧩 PythTB</button>
+          <button type="button" class="vp-mini-btn" id="tb-hr-tbmodels-btn" title="Export TBmodels script">📐 TBmodels</button>
+          <button type="button" class="vp-mini-btn" id="tb-hr-chinook-btn" title="Export chinook ARPES/TB script">🔭 chinook</button>
+        </div>
+      </div>
+      <div class="tb-hr-grid">
+        <div class="tb-hr-metrics">
+          <div class="tb-hr-stat"><span>R-Vectors</span><strong>${hr.nR}</strong></div>
+          <div class="tb-hr-stat"><span>Localization</span><span class="tb-val-pill tb-val-${locCls}" title="${esc(hr.localizationQuality)}">${esc(locShort)}</span></div>
+          <div class="tb-hr-stat"><span>Hermiticity |H−H†|</span><strong class="tb-mono">${hr.hermiticityErr.toExponential(1)}</strong></div>
+          <div class="tb-hr-stat"><span>Max Im/Re</span><strong class="tb-mono">${hr.maxImagRatio.toFixed(3)}</strong></div>
+          <div class="tb-hr-stat"><span>Basis Solver</span><strong>${STATE.compiled.hasOverlap ? "Generalized Hc=ESc" : "Orthogonal Hc=Ec"}</strong></div>
+          <div class="tb-hr-stat"><span>Gauge</span><strong>${STATE.compiled.gauge === "atomic" ? "Atomic (r+τ)" : "Lattice (R)"}</strong></div>
+          <div class="tb-hr-win-box">
+            <strong>Auto Wannier90 Windows:</strong>
+            <code>dis_win = [${hr.suggestedWindows.dis_win_min}, ${hr.suggestedWindows.dis_win_max}] eV</code> ·
+            <code>dis_froz_win = [${hr.suggestedWindows.dis_froz_min}, ${hr.suggestedWindows.dis_froz_max}] eV</code>
+          </div>
+        </div>
+        <div class="tb-hr-decay-list">
+          <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;">Real-Space Exponential Decay max|H<sub>mn</sub>(R)| vs |R| (Fourier Wiggle Check)</div>
+          ${decayBarsHtml || `<div style="font-size:11.5px;color:#64748b;">On-site only (R = 0).</div>`}
+        </div>
+      </div>
+    `;
+
+    document.getElementById("tb-hr-sym-btn")?.addEventListener("click", () => {
+      if (!isW90 || !STATE.customModel?.spec?.hoppings) return;
+      const before = STATE.customModel.spec.hoppings.length;
+      const symHops = global.TB_PHYSICS.symmetrizeWannierHoppings(STATE.customModel.spec.hoppings, { hermitian: true, timeReversalReal: false, cutoffEv: 1e-4 });
+      STATE.customModel.spec.hoppings = symHops;
+      scheduleSolve({ immediate: true, includeAll: true });
+      renderBuilderTables();
+      notify(`⚖️ Symmetrized Wannier90 H(R): enforced H(R)=H†(-R) (${before} → ${symHops.length} terms).`, "success");
+    });
+    document.getElementById("tb-hr-win-btn")?.addEventListener("click", () => document.getElementById("tb-btn-export-win")?.click());
+    document.getElementById("tb-hr-dat-btn")?.addEventListener("click", () => document.getElementById("tb-btn-export-w90")?.click());
+    document.getElementById("tb-hr-pythtb-btn")?.addEventListener("click", () => document.getElementById("tb-btn-export-pythtb")?.click());
+    document.getElementById("tb-hr-tbmodels-btn")?.addEventListener("click", () => document.getElementById("tb-btn-export-tbmodels")?.click());
+    document.getElementById("tb-hr-chinook-btn")?.addEventListener("click", () => document.getElementById("tb-btn-export-chinook")?.click());
   }
 
   // ---- TAB 2: Band Structure, Fat-Bands & Effective Mass ----
@@ -3731,7 +4015,24 @@
     const keepTab = opts.targetTab || STATE.activeSubTab;
     uc.activeMethod = methodId;
 
-    if (methodId === "effective_tmd") {
+    if (methodId === "effective_ma2z4") {
+      selectModel("mosi2n4_2d", null, { skipSolve: true });
+      const matKey = (r.recommendedPresetKey && M.MA2Z4_PRESETS?.[r.recommendedPresetKey]) ? r.recommendedPresetKey : "MoSi2N4";
+      const pr = M.MA2Z4_PRESETS?.[matKey] || {};
+      STATE.params.material = matKey;
+      STATE.params.lambdaSoc = pr.lambdaSoc ?? 0.065;
+      STATE.params.rashba = r.isJanus ? Math.max(0.035, pr.rashba || 0.038) : (pr.rashba || 0);
+      STATE.params.magZ = r.hasMagnetic ? 0.05 : 0;
+      STATE.params.tScale = 1.0;
+    } else if (methodId === "effective_perovskite") {
+      selectModel("perovskite_3d", null, { skipSolve: true });
+      const matKey = (r.recommendedPresetKey && M.PEROVSKITE_PRESETS?.[r.recommendedPresetKey]) ? r.recommendedPresetKey : "SrTiO3";
+      const pr = M.PEROVSKITE_PRESETS?.[matKey] || {};
+      STATE.params.oxide = matKey;
+      STATE.params.Vpd_s = pr.Vpd_s ?? -2.20;
+      STATE.params.Vpd_p = pr.Vpd_p ?? 1.15;
+      STATE.params.dq = Number(((pr.eEg ?? 2.15) - (pr.eT2g ?? 0.60)).toFixed(2));
+    } else if (methodId === "effective_tmd") {
       selectModel("tmd_3band", null, { skipSolve: true });
       const matKey = (r.recommendedPresetKey && M.TMD_TNN_PRESETS?.[r.recommendedPresetKey]) ? r.recommendedPresetKey : "MoS2";
       const tnnDef = M.TMD_TNN_PRESETS?.[matKey] || M.TMD_PRESETS?.[matKey] || {};
@@ -4135,9 +4436,9 @@
       "(b) RMSE Convergence (meV)",
       "tb-canvas tb-canvas-sq",
       `<div class="tb-card-slider-row">
-        <span>${fRes ? `Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals` : (specs.length > 8 ? "Powell Conjugate-Direction + Line Search (Web Worker)" : "Nelder–Mead Simplex + Coordinate Polish (Web Worker)")}</span>
+        <span>${fRes ? `${esc(fRes.algorithmUsed || "Hybrid")} · Shift ΔE = <strong>${fRes.energyShift >= 0 ? "+" : ""}${fRes.energyShift.toFixed(3)} eV</strong> · ${fRes.evalCount} evals` : "Global Differential Evolution + Local Powell/Nelder–Mead Polish (Web Worker)"}</span>
       </div>`,
-      `<div class="tb-readout-strip" id="tb-fit-summary-strip"><span>Target accuracy: &lt; 5 meV RMSE across fitted bands</span></div>`
+      `<div class="tb-readout-strip" id="tb-fit-summary-strip"><span>Target accuracy: &lt; 5 meV RMSE · High-symmetry &amp; Fermi-window weighted loss</span></div>`
     );
 
     stage.innerHTML = `
@@ -4157,6 +4458,13 @@
         </div>
         <div class="tb-fit-toolbar-row">
           <div class="tb-ctrl-group">
+            <label style="font-size:11.5px;font-weight:600;color:#475569;">Optimizer:
+              <select id="tb-fit-algo" class="castep-input" style="width:auto;padding:2px 6px;font-size:11.5px;">
+                <option value="de_hybrid" ${(STATE.fitOpts.algorithm || "de_hybrid") === "de_hybrid" ? "selected" : ""}>DE Global + Local</option>
+                <option value="de_only" ${STATE.fitOpts.algorithm === "de_only" ? "selected" : ""}>DE Global Only</option>
+                <option value="local_fast" ${STATE.fitOpts.algorithm === "local_fast" ? "selected" : ""}>Fast Local (NM/Powell)</option>
+              </select>
+            </label>
             <label style="font-size:11.5px;font-weight:600;color:#475569;">Bands:
               <select id="tb-fit-scope" class="castep-input" style="width:auto;padding:2px 6px;font-size:11.5px;">
                 <option value="frontier" ${(STATE.fitOpts.bandScope || "frontier") === "frontier" ? "selected" : ""}>Frontier (VBM+CBM)</option>
@@ -4164,12 +4472,13 @@
                 <option value="all" ${STATE.fitOpts.bandScope === "all" ? "selected" : ""}>All TB Bands</option>
               </select>
             </label>
-            <label class="castep-chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="tb-fit-autoshift" ${STATE.fitOpts.autoShift ? "checked" : ""} /> Auto E<sub>F</sub> Shift</label>
+            <label class="castep-chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="tb-fit-autoshift" ${STATE.fitOpts.autoShift ? "checked" : ""} /> Auto E<sub>F</sub></label>
+            <label class="castep-chk-lbl" style="font-size:11.5px;" title="Prevent artificial band swapping at crossings during fitting"><input type="checkbox" id="tb-fit-cross" ${STATE.fitOpts.crossingAware !== false ? "checked" : ""} /> Crossing-Safe</label>
             <label style="font-size:11.5px;font-weight:600;color:#475569;">Window:
-              <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:60px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:60px;" /> eV
+              <input type="number" id="tb-fit-emin" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMin}" step="0.5" style="width:54px;" />…<input type="number" id="tb-fit-emax" class="castep-input-sm tb-mono" value="${STATE.fitOpts.eMax}" step="0.5" style="width:54px;" /> eV
             </label>
             <label style="font-size:11.5px;font-weight:600;color:#475569;">Iter:
-              <input type="number" id="tb-fit-iter" class="castep-input-sm tb-mono" value="${STATE.fitOpts.maxIter}" min="40" max="500" step="20" style="width:54px;" />
+              <input type="number" id="tb-fit-iter" class="castep-input-sm tb-mono" value="${STATE.fitOpts.maxIter}" min="40" max="500" step="20" style="width:50px;" />
             </label>
           </div>
           <div class="tb-ctrl-group">
@@ -4189,6 +4498,10 @@
           <thead><tr><th style="width:36px;">Fit</th><th>Parameter (${specs.length})</th><th style="text-align:right;">Current</th><th style="text-align:right;">Bounds</th><th style="text-align:right;">Fitted Result</th></tr></thead>
           <tbody>${paramRowsHtml}</tbody>
         </table>
+      </div>
+
+      <div style="padding:0 12px 12px;">
+        <div class="vaspan-plot-card" id="tb-val-scorecard-box"></div>
       </div>
     `;
 
@@ -4224,6 +4537,7 @@
     stage.querySelectorAll(".tb-fit-chk").forEach(chk => {
       chk.addEventListener("change", () => { STATE.fitOpts.selectedKeys[chk.dataset.fkey] = chk.checked; });
     });
+    document.getElementById("tb-fit-algo")?.addEventListener("change", e => { STATE.fitOpts.algorithm = e.target.value || "de_hybrid"; });
     document.getElementById("tb-fit-scope")?.addEventListener("change", e => {
       STATE.fitOpts.bandScope = e.target.value || "frontier";
       if (STATE.fitRef?._rawBandsSpin0?.length) {
@@ -4233,6 +4547,7 @@
       }
     });
     document.getElementById("tb-fit-autoshift")?.addEventListener("change", e => { STATE.fitOpts.autoShift = e.target.checked; });
+    document.getElementById("tb-fit-cross")?.addEventListener("change", e => { STATE.fitOpts.crossingAware = e.target.checked; });
     document.getElementById("tb-fit-emin")?.addEventListener("change", e => { STATE.fitOpts.eMin = parseFloat(e.target.value) || -3; drawFitCanvases(); });
     document.getElementById("tb-fit-emax")?.addEventListener("change", e => { STATE.fitOpts.eMax = parseFloat(e.target.value) || 3.5; drawFitCanvases(); });
     document.getElementById("tb-fit-iter")?.addEventListener("change", e => { STATE.fitOpts.maxIter = Math.max(40, Math.min(500, parseInt(e.target.value, 10) || 180)); });
@@ -4242,6 +4557,65 @@
     });
 
     drawFitCanvases();
+    renderValidationScorecardBox();
+  }
+
+  function renderValidationScorecardBox() {
+    const box = document.getElementById("tb-val-scorecard-box");
+    if (!box) return;
+    const v = STATE.validation;
+    const busy = STATE.validationBusy;
+    const scoreCls = !v ? "neutral" : (v.scorePct >= 80 ? "pass" : v.scorePct >= 55 ? "warn" : "fail");
+    const fmtOrbs = (arr) => (arr && arr.length) ? arr.map(o => `${fmtOrbHtml(o.orb)} (${o.pct}%)`).join(", ") : "—";
+    const fmtDeg = (arr) => (arr && arr.length) ? arr.slice(0, 4).map(d => `${esc(d.label)}:[${(d.multiplets || []).join(",")}]`).join(" · ") : "—";
+    const hrInfo = v?.pillar4?.hrInfo;
+    const offPathWarn = v ? v.pillar3.pathVsBzGapDiffMeV >= 80 : false;
+
+    box.innerHTML = `
+      <div class="vp-card-bar">
+        <span class="vp-card-title">🔬 4-Pillar Scientific Validation Scorecard (Beyond RMSE)</span>
+        <div class="vp-card-tools">
+          ${v ? `<span class="tb-val-pill tb-val-${scoreCls}">${v.scorePct}% Verified (${v.passCount}/${v.totalCount})</span>` : ""}
+          <button type="button" class="btn btn-primary btn-sm" id="tb-val-run-btn" style="padding:3px 10px;font-size:11.5px;" ${busy ? "disabled" : ""}>${busy ? "⏳ Checking 4 Pillars..." : "🔬 Run 4-Pillar Check"}</button>
+        </div>
+      </div>
+      ${!v ? `
+        <div style="padding:10px 12px;font-size:12px;color:#475569;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <span>Audits <strong>(1)</strong> Band Gap &amp; m*, <strong>(2)</strong> VBM/CBM Orbital Fatband Character, <strong>(3)</strong> Out-of-Sample Full-BZ Uniform Mesh (off-path extrema &amp; wiggles), and <strong>(4)</strong> Hermiticity, Time-Reversal, Gauge Invariance, Degeneracies &amp; Real-Space H(R) Localization.</span>
+        </div>
+      ` : `
+        <div class="tb-val-grid">
+          <div class="tb-val-pillar">
+            <div class="tb-val-phead"><span>1. Key Observables</span><span class="tb-val-pill tb-val-${v.pillar1.gapErrMeV == null || Math.abs(v.pillar1.gapErrMeV) < 35 ? "pass" : "warn"}">${v.pillar1.isMetal ? "Metal" : `E<sub>g</sub>=${v.pillar1.gapEv.toFixed(3)} eV`}</span></div>
+            <div class="tb-val-prow"><span>Gap Type</span><strong>${v.pillar1.isMetal ? "Metallic" : (v.pillar1.isDirect ? "Direct" : "Indirect")}</strong></div>
+            <div class="tb-val-prow"><span>m<sub>e</sub>* / m<sub>h</sub>* (m₀)</span><strong class="tb-mono">${v.pillar1.cbmMass != null ? v.pillar1.cbmMass.toFixed(2) : "—"} / ${v.pillar1.vbmMass != null ? v.pillar1.vbmMass.toFixed(2) : "—"}</strong></div>
+            ${v.pillar1.gapErrMeV != null
+              ? `<div class="tb-val-prow"><span>ΔE<sub>g</sub> vs DFT</span><strong class="tb-mono">${v.pillar1.gapErrMeV >= 0 ? "+" : ""}${v.pillar1.gapErrMeV} meV</strong></div>`
+              : `<div class="tb-val-prow"><span>VBM / CBM</span><strong class="tb-mono">${v.pillar1.vbmE != null ? v.pillar1.vbmE.toFixed(2) : "—"} / ${v.pillar1.cbmE != null ? v.pillar1.cbmE.toFixed(2) : "—"} eV</strong></div>`}
+          </div>
+          <div class="tb-val-pillar">
+            <div class="tb-val-phead"><span>2. Orbital Character</span><span class="tb-val-pill tb-val-pass">Fatbands</span></div>
+            <div class="tb-val-prow"><span>VBM |c|²</span><strong>${fmtOrbs(v.pillar2.vbmOrbs)}</strong></div>
+            <div class="tb-val-prow"><span>CBM |c|²</span><strong>${fmtOrbs(v.pillar2.cbmOrbs)}</strong></div>
+            <div class="tb-val-prow"><span>Basis Size</span><strong class="tb-mono">${v.pillar2.nOrbitals}×${v.pillar2.nOrbitals}${v.pillar2.nonOrthogonal ? " (S≠I)" : ""}</strong></div>
+          </div>
+          <div class="tb-val-pillar">
+            <div class="tb-val-phead"><span>3. Full-BZ Out-of-Sample</span><span class="tb-val-pill tb-val-${offPathWarn ? "warn" : "pass"}">${offPathWarn ? "Off-Path Gap" : "Clean BZ"}</span></div>
+            <div class="tb-val-prow"><span>BZ Mesh (${esc(v.pillar3.meshLabel)})</span><strong class="tb-mono">E<sub>g</sub>=${v.pillar3.bzGapEv.toFixed(3)} eV</strong></div>
+            <div class="tb-val-prow"><span>Path vs BZ ΔE<sub>g</sub></span><strong class="tb-mono">${v.pillar3.pathVsBzGapDiffMeV} meV</strong></div>
+            <div class="tb-val-prow"><span>H(R) Decay</span><strong title="${esc(hrInfo?.localizationQuality || "")}">${esc(String(hrInfo?.localizationQuality || "—").split(" (")[0])} (${hrInfo?.nR || 0} R)</strong></div>
+          </div>
+          <div class="tb-val-pillar">
+            <div class="tb-val-phead"><span>4. Symmetry &amp; Exactness</span><span class="tb-val-pill tb-val-${v.checks.hermiticityOk && v.checks.gaugeInvariantOk ? "pass" : "fail"}">${v.checks.hermiticityOk && v.checks.gaugeInvariantOk ? "Exact" : "Check"}</span></div>
+            <div class="tb-val-prow"><span>|H−H†| / Gauge</span><strong class="tb-mono">${Number(v.pillar4.hermiticityErr).toExponential(0)} / ${Number(v.pillar4.gaugeErr).toExponential(0)}</strong></div>
+            <div class="tb-val-prow"><span>TR |E(k)−E(−k)|</span><strong class="tb-mono">${v.pillar4.hasBrokenTR ? "Broken (M/B/φ)" : `${v.pillar4.trErrMeV} meV`}</strong></div>
+            <div class="tb-val-prow"><span>Degeneracies</span><strong class="tb-mono" style="font-size:10.2px;">${fmtDeg(v.pillar4.degReports)}</strong></div>
+          </div>
+        </div>
+      `}
+    `;
+
+    document.getElementById("tb-val-run-btn")?.addEventListener("click", runValidationScorecardJob);
   }
 
   function applyFittedParamsToActiveModel(showNotice = true) {
@@ -4256,9 +4630,13 @@
       STATE.customModel.channelScales = cs;
       Object.keys(fp).forEach(k => { if (k.startsWith("onsite_")) STATE.customModel.onsiteShift[k.slice(7)] = fp[k]; });
       STATE.customModel = global.TB_MODELS.buildCustomModelFromStructure(STATE.customModel.struct, {
-        cutoff: STATE.customModel.cutoff, basisMode: STATE.customModel.basisMode,
+        cutoff: STATE.customModel.cutoff,
+        shellMode: STATE.customModel.shellMode || "1nn",
+        overlapStrength: STATE.customModel.overlapStrength || 0,
+        basisMode: STATE.customModel.basisMode,
         speciesBasis: STATE.customModel.speciesBasis, onsiteShift: STATE.customModel.onsiteShift,
-        skScale: STATE.customModel.skScale, channelScales: cs, recognition: STATE.customModel.recognition
+        skScale: STATE.customModel.skScale, channelScales: cs,
+        tbMethod: STATE.customModel.tbMethod, recognition: STATE.customModel.recognition
       });
     } else {
       Object.assign(STATE.params, fp);

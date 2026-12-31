@@ -315,9 +315,10 @@
   font-weight: 700;
 }
 
-.tb-table-scroll {
-  overflow: auto;
-  max-height: 245px;
+#tab-tight-binding .tb-table-scroll {
+  display: block;
+  overflow: auto !important;
+  max-height: 235px !important;
   border: 1px solid #e2e8f0;
   border-radius: 7px;
   background: #ffffff;
@@ -582,7 +583,7 @@
   position: absolute;
   top: calc(100% + 5px);
   right: 0;
-  min-width: 210px;
+  min-width: 236px;
   background: #ffffff;
   border: 1px solid #dcd0be;
   border-radius: 9px;
@@ -608,12 +609,232 @@
   font-size: 12px;
   font-weight: 600;
   color: #1e293b;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .tb-export-item:hover {
   background: #fef3c7;
   color: #92400e;
+}
+
+.tb-export-sec {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #9a7b5c;
+  padding: 5px 9px 2px;
+  margin-top: 3px;
+  border-top: 1px solid #f3ece2;
+}
+
+.tb-export-sec:first-child {
+  margin-top: 0;
+  border-top: none;
+}
+
+/* Neighbor Shell Selector Chips (1NN / 2NN / 3NN) */
+.tb-shell-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tb-shell-btn {
+  padding: 4px 5px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #e2d8cc;
+  border-radius: 6px;
+  background: #fffdf9;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.tb-shell-btn:hover {
+  border-color: #b45309;
+  color: #92400e;
+}
+
+.tb-shell-btn.active {
+  background: #fef3c7;
+  border-color: #b45309;
+  color: #78350f;
+  box-shadow: inset 0 0 0 1px rgba(180, 83, 9, 0.25);
+}
+
+/* Real-Space H(R) Diagnostics & Localization Decay Card */
+.tb-hr-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 12px 12px;
+  align-items: start;
+}
+
+.tb-hr-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.tb-hr-stat {
+  background: #faf7f2;
+  border: 1px solid #ebe3d8;
+  border-radius: 7px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+}
+
+.tb-hr-stat > span:first-child {
+  font-size: 10.2px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.tb-hr-win-box {
+  grid-column: 1 / -1;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 11.2px;
+  color: #78350f;
+  line-height: 1.45;
+}
+
+.tb-hr-decay-list {
+  background: #faf7f2;
+  border: 1px solid #ebe3d8;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.tb-hr-decay-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+
+.tb-hr-decay-row:last-child {
+  margin-bottom: 0;
+}
+
+.tb-hr-decay-track {
+  flex: 1;
+  height: 8px;
+  background: #ede6dc;
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.tb-hr-decay-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b45309, #0f766e);
+  border-radius: 99px;
+}
+
+/* 4-Pillar Scientific Validation Scorecard */
+.tb-val-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  padding: 10px 12px 12px;
+}
+
+.tb-val-pillar {
+  background: #faf7f2;
+  border: 1px solid #e7ded3;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tb-val-phead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed #e2d8cc;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.tb-val-prow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.2px;
+  color: #475569;
+}
+
+.tb-val-prow strong {
+  color: #0f172a;
+  text-align: right;
+}
+
+.tb-val-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 10.2px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tb-val-pass {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.tb-val-warn {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.tb-val-fail {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.tb-val-neutral {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+@media (max-width: 1180px) {
+  .tb-val-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tb-hr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .tb-val-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tb-hr-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* Prevent awkward ellipsis on plot card titles inside TB Studio */

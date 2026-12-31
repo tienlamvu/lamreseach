@@ -2282,6 +2282,344 @@
 
   // ==========================================================================
   // PHASE 3B: DFT-to-TB Parameter Fitting Engine (Nelder-Mead + Pattern Polish)
+  // ---- Real-Space H(R) Extraction, Localization Decay & Symmetrization (Wannier90 Engine) ----
+  function analyzeRealSpaceHR(compiled, bandSummary = null) {
+    const N = compiled.N;
+    const A = compiled.A;
+    const B = compiled.B;
+    const inv2Pi = 1 / (2 * Math.PI);
+    const mapR = new Map();
+    const getBucket = (rx, ry, rz) => {
+      const key = `${rx}_${ry}_${rz}`;
+      if (!mapR.has(key)) mapR.set(key, { R: [rx, ry, rz], re: new Float64Array(N * N), im: new Float64Array(N * N) });
+      return mapR.get(key);
+    };
+    getBucket(0, 0, 0);
+
+    for (let i = 0; i < compiled.M; i++) {
+      const a = compiled.tA[i], b = compiled.tB[i];
+      const oa = compiled.orbitals[a % compiled.nOrb], ob = compiled.orbitals[b % compiled.nOrb];
+      const dTau = compiled.gauge === "atomic" ? vSub(compiled.sites[ob.siteIdx].pos, compiled.sites[oa.siteIdx].pos) : [0, 0, 0];
+      const Rcart = [compiled.tDx[i] - dTau[0], compiled.tDy[i] - dTau[1], compiled.tDz[i] - dTau[2]];
+      const rx = Math.round(vDot(Rcart, B[0]) * inv2Pi);
+      const ry = Math.round(vDot(Rcart, B[1]) * inv2Pi);
+      const rz = Math.round(vDot(Rcart, B[2]) * inv2Pi);
+      const bk = getBucket(rx, ry, rz);
+      bk.re[a * N + b] += compiled.tRe[i];
+      bk.im[a * N + b] += compiled.tIm[i];
+    }
+
+    let maxAbsAll = 0, maxImAll = 0, maxOnSite = 0, hermiticityErr = 0, nonZeroTerms = 0;
+    const decayRows = [];
+    mapR.forEach((bk) => {
+      const [rx, ry, rz] = bk.R;
+      const Rc = fracToCart(A, bk.R);
+      const rAng = vNorm(Rc);
+      let bkMax = 0, bkTerms = 0;
+      const opp = mapR.get(`${-rx}_${-ry}_${-rz}`);
+      for (let m = 0; m < N; m++) {
+        for (let n = 0; n < N; n++) {
+          const re = bk.re[m * N + n], im = bk.im[m * N + n];
+          const mag = Math.hypot(re, im);
+          if (mag > 1e-10) {
+            bkTerms++;
+            nonZeroTerms++;
+            if (mag > bkMax) bkMax = mag;
+            if (mag > maxAbsAll) maxAbsAll = mag;
+            if (Math.abs(im) > maxImAll) maxImAll = Math.abs(im);
+            if (rx === 0 && ry === 0 && rz === 0 && m === n && Math.abs(re) > maxOnSite) maxOnSite = Math.abs(re);
+          }
+          if (opp) {
+            const oRe = opp.re[n * N + m], oIm = opp.im[n * N + m];
+            const err = Math.hypot(re - oRe, im + oIm);
+            if (err > hermiticityErr) hermiticityErr = err;
+          } else if (mag > hermiticityErr) {
+            hermiticityErr = mag;
+          }
+        }
+      }
+      if (bkTerms > 0) {
+        decayRows.push({ R: bk.R, rAng: Number(rAng.toFixed(3)), maxAbs: Number(bkMax.toFixed(6)), nTerms: bkTerms });
+      }
+    });
+
+    decayRows.sort((u, v) => u.rAng - v.rAng);
+    // Group by shell radius (0.15 A bins) for compact decay curve
+    const decayShells = [];
+    decayRows.forEach(row => {
+      const last = decayShells[decayShells.length - 1];
+      if (last && Math.abs(row.rAng - last.rAng) < 0.15) {
+        if (row.maxAbs > last.maxAbs) last.maxAbs = row.maxAbs;
+        last.nR += 1;
+        last.nTerms += row.nTerms;
+      } else {
+        decayShells.push({ rAng: row.rAng, maxAbs: row.maxAbs, nR: 1, nTerms: row.nTerms });
+      }
+    });
+
+    const maxR = decayShells.length ? decayShells[decayShells.length - 1].rAng : 0;
+    const tailAmp = decayShells.length > 1 ? decayShells[decayShells.length - 1].maxAbs : 0;
+    const tailRatio = maxAbsAll > 1e-9 ? tailAmp / maxAbsAll : 0;
+    const maxImagRatio = maxAbsAll > 1e-9 ? maxImAll / maxAbsAll : 0;
+    const localizationQuality = (decayShells.length <= 4 || tailRatio < 0.015)
+      ? "Excellent (Exponentially Localized)"
+      : (tailRatio < 0.06 ? "Good (Well-Behaved Decay)" : "Caution (Long-Range Tail / Wiggle Risk)");
+
+    const eLo = Number.isFinite(bandSummary?.eMin) ? bandSummary.eMin : -4.0;
+    const eHi = Number.isFinite(bandSummary?.eMax) ? bandSummary.eMax : 4.0;
+    const vbmVal = bandSummary?.vbm ? (bandSummary.vbm.E ?? bandSummary.vbm.e) : null;
+    const cbmVal = bandSummary?.cbm ? (bandSummary.cbm.E ?? bandSummary.cbm.e) : null;
+    const efEst = (Number.isFinite(vbmVal) && Number.isFinite(cbmVal)) ? 0.5 * (vbmVal + cbmVal) : 0.5 * (eLo + eHi);
+    const suggestedWindows = {
+      dis_win_min: Number((eLo - 0.8).toFixed(2)),
+      dis_win_max: Number((eHi + 1.2).toFixed(2)),
+      dis_froz_min: Number(Math.max(eLo - 0.2, efEst - 2.5).toFixed(2)),
+      dis_froz_max: Number(Math.min(eHi + 0.2, efEst + 2.5).toFixed(2))
+    };
+
+    return {
+      nOrb: compiled.nOrb,
+      N,
+      nR: mapR.size,
+      nonZeroTerms,
+      maxR: Number(maxR.toFixed(2)),
+      maxAbsAll: Number(maxAbsAll.toFixed(5)),
+      maxOnSite: Number(maxOnSite.toFixed(5)),
+      maxImagRatio: Number(maxImagRatio.toFixed(5)),
+      tailAmp: Number(tailAmp.toFixed(6)),
+      tailRatio: Number(tailRatio.toFixed(5)),
+      hermiticityErr: Number(hermiticityErr.toExponential(2)),
+      localizationQuality,
+      decayShells: decayShells.slice(0, 14),
+      suggestedWindows,
+      gauge: compiled.gauge
+    };
+  }
+
+  function symmetrizeWannierHoppings(hoppings, opts = {}) {
+    const enforceHerm = opts.hermitian !== false;
+    const enforceTRReal = Boolean(opts.timeReversalReal);
+    const cutoffEv = Math.max(0, Number(opts.cutoffEv) || 0);
+    const map = new Map();
+    const keyOf = (rx, ry, rz, a, b) => `${rx}_${ry}_${rz}_${a}_${b}`;
+
+    (hoppings || []).forEach(h => {
+      const [rx, ry, rz] = h.R || [0, 0, 0];
+      const k = keyOf(rx, ry, rz, h.a, h.b);
+      const cur = map.get(k) || { a: h.a, b: h.b, R: [rx, ry, rz], re: 0, im: 0 };
+      cur.re += Number(h.re) || 0;
+      cur.im += Number(h.im) || 0;
+      map.set(k, cur);
+    });
+
+    const out = [];
+    const seen = new Set();
+    map.forEach((t, k) => {
+      if (seen.has(k)) return;
+      const [rx, ry, rz] = t.R;
+      const oppK = keyOf(-rx, -ry, -rz, t.b, t.a);
+      const opp = map.get(oppK);
+      let re = t.re, im = t.im;
+      if (enforceHerm) {
+        if (oppK === k) {
+          im = 0;
+        } else {
+          const oRe = opp ? opp.re : 0;
+          const oIm = opp ? opp.im : 0;
+          re = 0.5 * (t.re + oRe);
+          im = 0.5 * (t.im - oIm);
+        }
+      }
+      if (enforceTRReal) im = 0;
+      const isDiag0 = rx === 0 && ry === 0 && rz === 0 && t.a === t.b;
+      if (isDiag0 || Math.hypot(re, im) >= cutoffEv) {
+        out.push({ a: t.a, b: t.b, R: [rx, ry, rz], re, im, addHermitian: false });
+        if (oppK !== k) {
+          out.push({ a: t.b, b: t.a, R: [-rx, -ry, -rz], re, im: -im, addHermitian: false });
+        }
+      }
+      seen.add(k);
+      seen.add(oppK);
+    });
+    return out;
+  }
+
+  // ---- 4-Pillar Multi-Criteria Scientific Accuracy & Validation Scorecard ----
+  function computeValidationScorecard(spec, opts = {}) {
+    const kPath = opts.kPath && opts.kPath.length >= 2 ? opts.kPath : [{ label: "Γ", k: [0, 0, 0] }, { label: "M", k: [0.5, 0, 0] }];
+    const compiled = compileModel(spec);
+    const bp = computeBandPath(spec, kPath, 36);
+    const sum = bp.summary || {};
+    const hrInfo = analyzeRealSpaceHR(compiled, sum);
+    const N = compiled.N;
+    const nOcc = sum.nOcc || Math.max(1, Math.floor(N / 2));
+
+    // Pillar 1: Key Physical Observables (+ DFT comparison if ref provided)
+    const refGap = Number.isFinite(opts.dftGapEv) ? opts.dftGapEv : null;
+    const gapErrMeV = (refGap != null && Number.isFinite(sum.gap)) ? Number(((sum.gap - refGap) * 1000).toFixed(1)) : null;
+
+    // Pillar 2: Dominant Orbital Character (Fatbands) at VBM and CBM
+    const extractOrbChar = (bandIdx, ik) => {
+      if (bandIdx == null || ik == null || bandIdx < 0 || bandIdx >= N) return [];
+      const arr = [];
+      (bp.orbNames || []).forEach(on => {
+        const w = bp.orbWeights?.[on]?.[bandIdx]?.[ik] || 0;
+        if (w > 0.01) arr.push({ orb: on, pct: Number((w * 100).toFixed(1)) });
+      });
+      arr.sort((a, b) => b.pct - a.pct);
+      return arr.slice(0, 4);
+    };
+    const vbmOrbs = sum.vbm ? extractOrbChar(sum.vbm.band, sum.vbm.ik) : [];
+    const cbmOrbs = sum.cbm ? extractOrbChar(sum.cbm.band, sum.cbm.ik) : [];
+
+    // Pillar 3: Out-of-Sample Uniform Full-BZ Mesh Validation (catches hidden off-path minima & Fourier wiggles!)
+    const dim = compiled.dim || 2;
+    const n1 = dim === 1 ? 32 : (dim === 2 ? 12 : 6);
+    const n2 = dim >= 2 ? n1 : 1;
+    const n3 = dim === 3 ? n1 : 1;
+    let bzMaxV = -Infinity, bzMinC = Infinity, bzMinE = Infinity, bzMaxE = -Infinity;
+    let maxHermErr = 0, maxTrErr = 0;
+    const bzGapSamples = [];
+
+    for (let ix = 0; ix < n1; ix++) {
+      const fx = (ix / n1) - 0.5;
+      for (let iy = 0; iy < n2; iy++) {
+        const fy = dim >= 2 ? ((iy / n2) - 0.5) : 0;
+        for (let iz = 0; iz < n3; iz++) {
+          const fz = dim === 3 ? ((iz / n3) - 0.5) : 0;
+          const kc = kFracToCart(compiled.B, [fx, fy, fz]);
+          const asm = assembleAtK(compiled, kc[0], kc[1], kc[2], false);
+          // Hermiticity check on first 16 k-points
+          if (bzGapSamples.length < 16) {
+            for (let r = 0; r < N; r++) {
+              for (let c = r; c < N; c++) {
+                const he = Math.hypot(asm.Hre[r * N + c] - asm.Hre[c * N + r], asm.Him[r * N + c] + asm.Him[c * N + r]);
+                if (he > maxHermErr) maxHermErr = he;
+              }
+            }
+          }
+          const sol = solveAtK(compiled, kc[0], kc[1], kc[2], false);
+          if (sol.evals[0] < bzMinE) bzMinE = sol.evals[0];
+          if (sol.evals[N - 1] > bzMaxE) bzMaxE = sol.evals[N - 1];
+          if (nOcc >= 1 && nOcc < N) {
+            if (sol.evals[nOcc - 1] > bzMaxV) bzMaxV = sol.evals[nOcc - 1];
+            if (sol.evals[nOcc] < bzMinC) bzMinC = sol.evals[nOcc];
+            bzGapSamples.push(sol.evals[nOcc] - sol.evals[nOcc - 1]);
+          }
+          // Time-reversal check E(k) vs E(-k) on sample points
+          if (bzGapSamples.length <= 12 && Math.abs(fx) + Math.abs(fy) + Math.abs(fz) > 0.05) {
+            const solM = solveAtK(compiled, -kc[0], -kc[1], -kc[2], false);
+            for (let b = 0; b < N; b++) {
+              const de = Math.abs(sol.evals[b] - solM.evals[b]);
+              if (de > maxTrErr) maxTrErr = de;
+            }
+          }
+        }
+      }
+    }
+    const bzGap = (nOcc >= 1 && nOcc < N) ? Math.max(0, bzMinC - bzMaxV) : 0;
+    const pathVsBzGapDiffMeV = Number((Math.abs((sum.gap || 0) - bzGap) * 1000).toFixed(1));
+
+    // Pillar 4: High-Symmetry Degeneracy & Gauge Invariance Verification
+    const degReports = [];
+    const seenLbl = new Set();
+    (bp.ticks || []).forEach(tk => {
+      if (seenLbl.has(tk.label) || degReports.length >= 4) return;
+      seenLbl.add(tk.label);
+      const evs = [];
+      for (let b = 0; b < N; b++) evs.push(bp.bands[b][tk.idx]);
+      evs.sort((a, b) => a - b);
+      // Group eigenvalues within 2 meV into degeneracy multiplets
+      const mults = [];
+      let curCnt = 1;
+      for (let i = 1; i < evs.length; i++) {
+        if (Math.abs(evs[i] - evs[i - 1]) < 2e-3) curCnt++;
+        else { mults.push(curCnt); curCnt = 1; }
+      }
+      if (evs.length) mults.push(curCnt);
+      degReports.push({ label: tk.label, multiplets: mults });
+    });
+
+    // Verify eigenvalue gauge invariance |E_atomic - E_lattice| at an asymmetric point
+    let gaugeErr = 0;
+    try {
+      const altSpec = Object.assign({}, spec, { gauge: compiled.gauge === "atomic" ? "lattice" : "atomic" });
+      const altComp = compileModel(altSpec);
+      const kcTest = kFracToCart(compiled.B, [0.17, 0.29, dim === 3 ? 0.11 : 0]);
+      const s1 = solveAtK(compiled, kcTest[0], kcTest[1], kcTest[2], false);
+      const s2 = solveAtK(altComp, kcTest[0], kcTest[1], kcTest[2], false);
+      for (let b = 0; b < N; b++) gaugeErr = Math.max(gaugeErr, Math.abs(s1.evals[b] - s2.evals[b]));
+    } catch (_) {}
+
+    const hasBrokenTR = Math.abs(Number(spec.perturbations?.magZ) || 0) > 1e-6 ||
+      Math.abs(Number(spec.perturbations?.magX) || 0) > 1e-6 ||
+      Math.abs(Number(spec.perturbations?.Bz) || 0) > 1e-6 ||
+      hrInfo.maxImagRatio > 1e-3;
+
+    const checks = {
+      hermiticityOk: maxHermErr < 1e-9,
+      gaugeInvariantOk: gaugeErr < 1e-8,
+      bzConsistencyOk: pathVsBzGapDiffMeV < 80,
+      localizationOk: hrInfo.tailRatio < 0.06,
+      trSymmetryOk: hasBrokenTR || maxTrErr < 1e-3
+    };
+    const scorePct = Math.round(
+      (checks.hermiticityOk ? 25 : 0) +
+      (checks.gaugeInvariantOk ? 20 : 0) +
+      (checks.bzConsistencyOk ? 20 : 0) +
+      (checks.localizationOk ? 20 : 0) +
+      (checks.trSymmetryOk ? 15 : 0)
+    );
+
+    const checkVals = Object.values(checks);
+    const passCount = checkVals.filter(Boolean).length;
+    const totalCount = checkVals.length;
+    const isMetal = Boolean(sum.isMetal || (sum.gap || 0) < 1e-3);
+
+    return {
+      scorePct,
+      passCount,
+      totalCount,
+      checks,
+      pillar1: {
+        gapEv: Number((sum.gap || 0).toFixed(4)),
+        isMetal,
+        isDirect: Boolean(sum.isDirect),
+        vbmE: sum.vbm && Number.isFinite(sum.vbm.E ?? sum.vbm.e) ? Number((sum.vbm.E ?? sum.vbm.e).toFixed(3)) : null,
+        cbmE: sum.cbm && Number.isFinite(sum.cbm.E ?? sum.cbm.e) ? Number((sum.cbm.E ?? sum.cbm.e).toFixed(3)) : null,
+        refGapEv: refGap,
+        gapErrMeV,
+        spinSplitKMeV: sum.spinSplitK != null ? Number((sum.spinSplitK * 1000).toFixed(1)) : null,
+        vbmMass: sum.vbmMass != null ? Number(sum.vbmMass.toFixed(3)) : null,
+        cbmMass: sum.cbmMass != null ? Number(sum.cbmMass.toFixed(3)) : null
+      },
+      pillar2: {
+        vbmOrbs,
+        cbmOrbs,
+        nOrbitals: N,
+        nonOrthogonal: Boolean(compiled.hasOverlap)
+      },
+      pillar3: {
+        meshLabel: dim === 1 ? `${n1}` : (dim === 2 ? `${n1}×${n2}` : `${n1}×${n2}×${n3}`),
+        nMeshPts: n1 * n2 * n3,
+        bzGapEv: Number(bzGap.toFixed(4)),
+        pathVsBzGapDiffMeV,
+        bzBandwidthEv: Number((bzMaxE - bzMinE).toFixed(3))
+      },
+      pillar4: {
+        hermiticityErr: Number(maxHermErr.toExponential(1)),
+        gaugeErr: Number(gaugeErr.toExponential(1)),
+        trErrMeV: Number((maxTrErr * 1000).toFixed(3)),
+        hasBrokenTR,
+        degReports,
+        hrInfo
+      }
+    };
+  }
+
+  // ==========================================================================
+  // P3: DFT-to-TB Parameter Fitting (Two-Stage Differential Evolution + Powell/Nelder-Mead)
+  // Includes High-Symmetry Corner Weighting, Gap-Preservation Penalty & Crossing-Aware Matching
   // ==========================================================================
   function evalBandEnergiesAtFracKs(spec, ksFrac) {
     const compiled = compileModel(spec);
@@ -2297,7 +2635,7 @@
   }
 
   function runParameterFit(buildSpecFn, opts = {}) {
-    // opts: { fitParams: [{key, val, min, max}], refKsFrac, refBands: [{tbBandIdx, energies, weight}], autoShift, eMin, eMax, maxIter }
+    // opts: { fitParams, refKsFrac, refBands, autoShift, eMin, eMax, maxIter, algorithm, gapWeight, crossingAware }
     const fitParams = opts.fitParams || [];
     const refKsFrac = opts.refKsFrac || [];
     const refBands = opts.refBands || [];
@@ -2305,40 +2643,64 @@
     const eMin = opts.eMin != null ? Number(opts.eMin) : -1e9;
     const eMax = opts.eMax != null ? Number(opts.eMax) : 1e9;
     const maxIter = Math.max(20, Math.min(600, parseInt(opts.maxIter, 10) || 180));
+    const algorithm = opts.algorithm || "de_hybrid"; // "de_hybrid" | "de_only" | "local_fast"
+    const gapWeight = opts.gapWeight != null ? Number(opts.gapWeight) : 2.5;
+    const crossingAware = opts.crossingAware !== false;
     const dim = fitParams.length;
     if (!dim || !refKsFrac.length || !refBands.length) {
       throw new Error("Fitting requires at least 1 selected parameter and reference DFT bands.");
     }
 
-    // Smart k-point subsampling for fast optimization when DFT k-path is dense (>44 k-pts),
-    // always preserving endpoints + high-symmetry path corners!
+    // Identify high-symmetry path corners (Γ, K, K', M, X) & assign 2.5x priority weight
     const nkFull = refKsFrac.length;
+    const hsSet = new Set([0, nkFull - 1]);
+    for (let i = 1; i < nkFull - 1; i++) {
+      const d1x = refKsFrac[i][0] - refKsFrac[i - 1][0], d1y = refKsFrac[i][1] - refKsFrac[i - 1][1], d1z = (refKsFrac[i][2] || 0) - (refKsFrac[i - 1][2] || 0);
+      const d2x = refKsFrac[i + 1][0] - refKsFrac[i][0], d2y = refKsFrac[i + 1][1] - refKsFrac[i][1], d2z = (refKsFrac[i + 1][2] || 0) - (refKsFrac[i][2] || 0);
+      const n1 = Math.hypot(d1x, d1y, d1z), n2 = Math.hypot(d2x, d2y, d2z);
+      if (n1 > 1e-6 && n2 > 1e-6 && (d1x * d2x + d1y * d2y + d1z * d2z) / (n1 * n2) < 0.96) hsSet.add(i);
+    }
+
+    // Smart k-point subsampling preserving ALL high-symmetry corners
     let subIdx = [];
     if (nkFull <= 44) {
       for (let i = 0; i < nkFull; i++) subIdx.push(i);
     } else {
-      const keep = new Set([0, nkFull - 1]);
-      for (let i = 1; i < nkFull - 1; i++) {
-        const d1x = refKsFrac[i][0] - refKsFrac[i - 1][0], d1y = refKsFrac[i][1] - refKsFrac[i - 1][1], d1z = (refKsFrac[i][2] || 0) - (refKsFrac[i - 1][2] || 0);
-        const d2x = refKsFrac[i + 1][0] - refKsFrac[i][0], d2y = refKsFrac[i + 1][1] - refKsFrac[i][1], d2z = (refKsFrac[i + 1][2] || 0) - (refKsFrac[i][2] || 0);
-        const n1 = Math.hypot(d1x, d1y, d1z), n2 = Math.hypot(d2x, d2y, d2z);
-        if (n1 > 1e-6 && n2 > 1e-6 && (d1x * d2x + d1y * d2y + d1z * d2z) / (n1 * n2) < 0.96) keep.add(i);
-      }
+      const keep = new Set(hsSet);
       const stride = Math.max(2, Math.floor(nkFull / 34));
       for (let i = 0; i < nkFull; i += stride) keep.add(i);
       subIdx = Array.from(keep).sort((a, b) => a - b);
     }
     const subKs = subIdx.map(i => refKsFrac[i]);
+    const subIsHS = subIdx.map(i => hsSet.has(i));
+    const fullIsHS = Array.from({ length: nkFull }, (_, i) => hsSet.has(i));
     const subRefBands = refBands.map(rb => ({
       tbBandIdx: rb.tbBandIdx,
       weight: rb.weight != null ? Number(rb.weight) : 1.0,
       energies: subIdx.map(i => rb.energies[i])
     }));
 
+    // Detect DFT VBM/CBM band pair among refBands for explicit Band-Gap preservation penalty
+    let refGapPair = null;
+    if (gapWeight > 0 && refBands.length >= 2) {
+      const sortedRef = refBands.map((rb, idx) => {
+        const vals = (rb.energies || []).filter(Number.isFinite);
+        const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+        return { idx, tbBandIdx: rb.tbBandIdx, min: Math.min(...vals), max: Math.max(...vals), avg };
+      }).sort((a, b) => a.avg - b.avg);
+      for (let i = 0; i < sortedRef.length - 1; i++) {
+        const g = sortedRef[i + 1].min - sortedRef[i].max;
+        if (g > 0.03) {
+          refGapPair = { vIdx: sortedRef[i].idx, cIdx: sortedRef[i + 1].idx, vTb: sortedRef[i].tbBandIdx, cTb: sortedRef[i + 1].tbBandIdx, refGap: g };
+          break;
+        }
+      }
+    }
+
     const clampVec = (x) => x.map((v, i) => Math.max(fitParams[i].min, Math.min(fitParams[i].max, v)));
     let evalCount = 0;
 
-    const evalAgainst = (xRaw, ksUse, bandsUse, countIt = true) => {
+    const evalAgainst = (xRaw, ksUse, bandsUse, isHsArr, countIt = true) => {
       const x = clampVec(xRaw);
       const paramMap = {};
       for (let i = 0; i < dim; i++) paramMap[fitParams[i].key] = x[i];
@@ -2348,59 +2710,172 @@
         const spec = buildSpecFn(paramMap);
         tbBands = evalBandEnergiesAtFracKs(spec, ksUse);
       } catch (_) {
-        return { rmse: 1e6, shift: 0 };
+        return { rmse: 1e6, shift: 0, rawRmse: 1e6 };
       }
 
+      // First pass: estimate optimal rigid shift ΔE using weighted reference samples
       let sumW = 0, sumDiff = 0;
-      const samples = [];
-      for (let ri = 0; ri < bandsUse.length; ri++) {
+      const nB = bandsUse.length;
+      const nk = ksUse.length;
+      for (let ri = 0; ri < nB; ri++) {
         const rb = bandsUse[ri];
         const bIdx = rb.tbBandIdx;
         if (bIdx < 0 || bIdx >= tbBands.length) continue;
         const tbRow = tbBands[bIdx];
         const refRow = rb.energies;
         const bW = rb.weight != null ? Number(rb.weight) : 1.0;
-        const nk = Math.min(tbRow.length, refRow.length);
-        for (let ik = 0; ik < nk; ik++) {
+        for (let ik = 0; ik < Math.min(nk, refRow.length); ik++) {
           const er = refRow[ik], et = tbRow[ik];
           if (!Number.isFinite(er) || !Number.isFinite(et)) continue;
           const inWin = er >= eMin && er <= eMax;
-          const w = bW * (inWin ? 3.0 : 0.6);
-          samples.push(er, et, w);
+          const hsMul = isHsArr[ik] ? 2.2 : 1.0;
+          const w = bW * hsMul * (inWin ? 3.5 : 0.45);
           sumW += w;
           sumDiff += w * (er - et);
         }
       }
-      if (sumW <= 0) return { rmse: 1e6, shift: 0 };
+      if (sumW <= 0) return { rmse: 1e6, shift: 0, rawRmse: 1e6 };
       const shift = autoShift ? (sumDiff / sumW) : 0;
-      let mse = 0;
-      for (let i = 0; i < samples.length; i += 3) {
-        const err = (samples[i] - (samples[i + 1] + shift));
-        mse += samples[i + 2] * err * err;
+
+      // Second pass: weighted MSE with optional crossing-aware local band matching
+      let mse = 0, rawMse = 0, rawCnt = 0;
+      for (let ik = 0; ik < nk; ik++) {
+        const hsMul = isHsArr[ik] ? 2.2 : 1.0;
+        for (let ri = 0; ri < nB; ri++) {
+          const rb = bandsUse[ri];
+          const bIdx = rb.tbBandIdx;
+          if (bIdx < 0 || bIdx >= tbBands.length) continue;
+          const er = rb.energies[ik];
+          if (!Number.isFinite(er)) continue;
+          let et = tbBands[bIdx][ik];
+          if (!Number.isFinite(et)) continue;
+          // Near band crossings, allow +/-1 adjacent band swap if direct error is large & adjacent is much closer
+          if (crossingAware && nB >= 2) {
+            let bestErr = Math.abs(er - (et + shift));
+            if (bIdx > 0 && Math.abs(tbBands[bIdx][ik] - tbBands[bIdx - 1][ik]) < 0.25) {
+              const eAlt = Math.abs(er - (tbBands[bIdx - 1][ik] + shift));
+              if (eAlt < bestErr * 0.65) { et = tbBands[bIdx - 1][ik]; bestErr = eAlt; }
+            }
+            if (bIdx + 1 < tbBands.length && Math.abs(tbBands[bIdx + 1][ik] - tbBands[bIdx][ik]) < 0.25) {
+              const eAlt = Math.abs(er - (tbBands[bIdx + 1][ik] + shift));
+              if (eAlt < bestErr * 0.65) { et = tbBands[bIdx + 1][ik]; }
+            }
+          }
+          const inWin = er >= eMin && er <= eMax;
+          const w = (rb.weight != null ? Number(rb.weight) : 1.0) * hsMul * (inWin ? 3.5 : 0.45);
+          const err = er - (et + shift);
+          mse += w * err * err;
+          rawMse += err * err;
+          rawCnt++;
+        }
       }
-      return { rmse: Math.sqrt(mse / sumW), shift };
+
+      let loss = Math.sqrt(mse / sumW);
+      // Explicit Band-Gap Preservation Penalty (prevents sacrificing Eg for deep bands!)
+      if (refGapPair && gapWeight > 0 && refGapPair.vTb >= 0 && refGapPair.cTb < tbBands.length) {
+        const tbV = tbBands[refGapPair.vTb], tbC = tbBands[refGapPair.cTb];
+        let vMax = -Infinity, cMin = Infinity;
+        for (let ik = 0; ik < tbV.length; ik++) {
+          if (tbV[ik] > vMax) vMax = tbV[ik];
+          if (tbC[ik] < cMin) cMin = tbC[ik];
+        }
+        const tbGap = Math.max(0, cMin - vMax);
+        const gapDiff = Math.abs(tbGap - refGapPair.refGap);
+        loss = Math.hypot(loss, gapWeight * 0.35 * gapDiff);
+      }
+      return { rmse: loss, shift, rawRmse: rawCnt ? Math.sqrt(rawMse / rawCnt) : loss };
     };
 
-    const evaluateObjective = (xRaw) => evalAgainst(xRaw, subKs, subRefBands, true);
+    const evaluateObjective = (xRaw) => evalAgainst(xRaw, subKs, subRefBands, subIsHS, true);
 
     const x0 = fitParams.map(p => Number(p.val));
-    const initEvalFull = evalAgainst(x0, refKsFrac, refBands, false);
+    const initEvalFull = evalAgainst(x0, refKsFrac, refBands, fullIsHS, false);
     const initEval = evaluateObjective(x0);
-    const history = [{ iter: 0, rmseMeV: Number((initEvalFull.rmse * 1000).toFixed(3)) }];
+    const history = [{ iter: 0, rmseMeV: Number((initEvalFull.rawRmse * 1000).toFixed(3)) }];
 
+    // Deterministic seeded PRNG (Mulberry32) so Differential Evolution is 100% reproducible
+    let rngSeed = 0x51A7E2B3 ^ (dim * 2654435761);
+    const rand = () => {
+      rngSeed = (rngSeed + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(rngSeed ^ (rngSeed >>> 15), 1 | rngSeed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    let startX = [...x0];
+    let startEv = initEval;
+    let stepOffset = 0;
+
+    // ---- STAGE 1: Global Differential Evolution (DE/best/1/bin) to Escape Local Minima ----
+    if (algorithm === "de_hybrid" || algorithm === "de_only") {
+      const popSize = Math.max(10, Math.min(24, dim * 3 + 6));
+      const nGen = algorithm === "de_only"
+        ? Math.max(18, Math.min(60, Math.round(maxIter / 3)))
+        : Math.max(8, Math.min(22, Math.round(maxIter / 10)));
+      const pop = [{ x: [...x0], f: initEval.rmse, shift: initEval.shift }];
+      for (let p = 1; p < popSize; p++) {
+        const cand = new Array(dim);
+        const localFrac = p < Math.ceil(popSize * 0.55) ? 0.35 : 1.0;
+        for (let j = 0; j < dim; j++) {
+          const span = Math.max(0.05, fitParams[j].max - fitParams[j].min);
+          if (localFrac < 1.0) {
+            cand[j] = Math.max(fitParams[j].min, Math.min(fitParams[j].max, x0[j] + (rand() * 2 - 1) * span * localFrac));
+          } else {
+            cand[j] = fitParams[j].min + rand() * span;
+          }
+        }
+        const ev = evaluateObjective(cand);
+        pop.push({ x: cand, f: ev.rmse, shift: ev.shift });
+      }
+      let bestIdx = 0;
+      for (let p = 1; p < pop.length; p++) if (pop[p].f < pop[bestIdx].f) bestIdx = p;
+
+      const CR = 0.82;
+      for (let g = 1; g <= nGen && pop[bestIdx].f > 1e-4; g++) {
+        const F = 0.52 + 0.25 * rand();
+        for (let p = 0; p < popSize; p++) {
+          let r1 = Math.floor(rand() * popSize);
+          let r2 = Math.floor(rand() * popSize);
+          while (r1 === p) r1 = (r1 + 1) % popSize;
+          while (r2 === p || r2 === r1) r2 = (r2 + 1) % popSize;
+          const jRand = Math.floor(rand() * dim);
+          const trial = new Array(dim);
+          for (let j = 0; j < dim; j++) {
+            if (j === jRand || rand() < CR) {
+              const v = pop[bestIdx].x[j] + F * (pop[r1].x[j] - pop[r2].x[j]);
+              trial[j] = Math.max(fitParams[j].min, Math.min(fitParams[j].max, v));
+            } else {
+              trial[j] = pop[p].x[j];
+            }
+          }
+          const ev = evaluateObjective(trial);
+          if (ev.rmse < pop[p].f) {
+            pop[p] = { x: trial, f: ev.rmse, shift: ev.shift };
+            if (ev.rmse < pop[bestIdx].f) bestIdx = p;
+          }
+        }
+        stepOffset += 2;
+        history.push({ iter: stepOffset, rmseMeV: Number((pop[bestIdx].f * 1000).toFixed(3)) });
+      }
+      startX = [...pop[bestIdx].x];
+      startEv = { rmse: pop[bestIdx].f, shift: pop[bestIdx].shift };
+    }
+
+    // ---- STAGE 2: High-Precision Local Polish (Powell Conjugate-Direction or Nelder–Mead) ----
     let finalBest;
-    if (dim > 8) {
-      // High-Dimensional Powell Conjugate-Direction + Golden-Section Line Search
-      // Ideal for 10-21 parameter Liu 2013 TNN / multi-channel SK Hamiltonians!
-      let curX = [...x0];
-      let curF = initEval.rmse;
-      let curShift = initEval.shift;
+    if (algorithm === "de_only") {
+      const fullEv = evalAgainst(startX, refKsFrac, refBands, fullIsHS, false);
+      finalBest = { x: startX, f: fullEv.rawRmse, shift: fullEv.shift };
+      history.push({ iter: stepOffset + 1, rmseMeV: Number((fullEv.rawRmse * 1000).toFixed(3)) });
+    } else if (dim > 8) {
+      let curX = [...startX];
+      let curF = startEv.rmse;
+      let curShift = startEv.shift;
       const spans = fitParams.map(p => Math.max(0.1, p.max - p.min));
       const invPhi = 0.6180339887498949;
-      let stepCounter = 0;
+      let stepCounter = stepOffset;
 
       const lineSearchDir = (baseX, dir, baseF, baseShift, initStep) => {
-        // Compute safe alpha bounds [loA, hiA] keeping baseX + a*dir inside parameter box
         let loA = -initStep * 4.0, hiA = initStep * 4.0;
         for (let j = 0; j < dim; j++) {
           const dj = dir[j];
@@ -2419,82 +2894,63 @@
           return { a, cand, ev: evaluateObjective(cand) };
         };
 
-        // Probe +/- initStep to bracket downhill direction
         let bA = 0, bX = baseX, bF = baseF, bSh = baseShift;
         const pPlus = evalA(Math.min(hiA, initStep));
         const pMinus = evalA(Math.max(loA, -initStep));
         let lo, hi;
         if (pPlus.ev.rmse < bF && pPlus.ev.rmse <= pMinus.ev.rmse) {
           bA = pPlus.a; bX = pPlus.cand; bF = pPlus.ev.rmse; bSh = pPlus.ev.shift;
-          // Expand downhill up to 3x
           const p2 = evalA(Math.min(hiA, initStep * 2.6));
           if (p2.ev.rmse < bF) {
             lo = pPlus.a; hi = Math.min(hiA, initStep * 4.0);
             bA = p2.a; bX = p2.cand; bF = p2.ev.rmse; bSh = p2.ev.shift;
-          } else {
-            lo = 0; hi = p2.a;
-          }
+          } else { lo = 0; hi = p2.a; }
         } else if (pMinus.ev.rmse < bF) {
           bA = pMinus.a; bX = pMinus.cand; bF = pMinus.ev.rmse; bSh = pMinus.ev.shift;
           const m2 = evalA(Math.max(loA, -initStep * 2.6));
           if (m2.ev.rmse < bF) {
             lo = Math.max(loA, -initStep * 4.0); hi = pMinus.a;
             bA = m2.a; bX = m2.cand; bF = m2.ev.rmse; bSh = m2.ev.shift;
-          } else {
-            lo = m2.a; hi = 0;
-          }
+          } else { lo = m2.a; hi = 0; }
         } else {
           lo = pMinus.a; hi = pPlus.a;
         }
 
-        // 5 iterations of Golden-Section refinement within [lo, hi]
         let c = hi - invPhi * (hi - lo);
         let d = lo + invPhi * (hi - lo);
-        let fc = evalA(c);
-        let fd = evalA(d);
+        let fc = evalA(c), fd = evalA(d);
         if (fc.ev.rmse < bF) { bA = fc.a; bX = fc.cand; bF = fc.ev.rmse; bSh = fc.ev.shift; }
         if (fd.ev.rmse < bF) { bA = fd.a; bX = fd.cand; bF = fd.ev.rmse; bSh = fd.ev.shift; }
         for (let g = 0; g < 5; g++) {
           if (fc.ev.rmse < fd.ev.rmse) {
-            hi = d; d = c; fd = fc;
-            c = hi - invPhi * (hi - lo);
-            fc = evalA(c);
+            hi = d; d = c; fd = fc; c = hi - invPhi * (hi - lo); fc = evalA(c);
             if (fc.ev.rmse < bF) { bA = fc.a; bX = fc.cand; bF = fc.ev.rmse; bSh = fc.ev.shift; }
           } else {
-            lo = c; c = d; fc = fd;
-            d = lo + invPhi * (hi - lo);
-            fd = evalA(d);
+            lo = c; c = d; fc = fd; d = lo + invPhi * (hi - lo); fd = evalA(d);
             if (fd.ev.rmse < bF) { bA = fd.a; bX = fd.cand; bF = fd.ev.rmse; bSh = fd.ev.shift; }
           }
         }
         return { x: bX, f: bF, shift: bSh, moved: Math.abs(bA) > 1e-9 };
       };
 
-      const nPasses = Math.max(6, Math.min(10, Math.round(maxIter / 24)));
-      const passSteps = [0.18, 0.12, 0.075, 0.045, 0.026, 0.015, 0.009, 0.005, 0.003, 0.002];
+      const nPasses = Math.max(5, Math.min(9, Math.round(maxIter / 26)));
+      const passSteps = [0.14, 0.09, 0.055, 0.032, 0.018, 0.010, 0.006, 0.003, 0.002];
       const conjDirs = [];
 
       for (let pass = 0; pass < nPasses && curF > 1e-4; pass++) {
-        const startX = [...curX];
+        const pStartX = [...curX];
         const fStart = curF;
         const frac = passSteps[Math.min(pass, passSteps.length - 1)];
-
-        // 1. Coordinate line searches
         for (let i = 0; i < dim; i++) {
           const dir = new Array(dim).fill(0);
           dir[i] = spans[i];
           const res = lineSearchDir(curX, dir, curF, curShift, frac);
           curX = res.x; curF = res.f; curShift = res.shift;
           stepCounter++;
-          if (i % 4 === 3 || i === dim - 1) {
-            history.push({ iter: stepCounter, rmseMeV: Number((curF * 1000).toFixed(3)) });
-          }
+          if (i % 4 === 3 || i === dim - 1) history.push({ iter: stepCounter, rmseMeV: Number((curF * 1000).toFixed(3)) });
         }
-
-        // 2. Powell conjugate direction search along net pass displacement + previous conjugate directions
-        const netDir = curX.map((v, j) => v - startX[j]);
-        const netNorm = Math.hypot(...netDir);
-        if (netNorm > 1e-6) {
+        const netDir = curX.map((v, j) => v - pStartX[j]);
+        if (Math.hypot(...netDir) > 1e-6) {
           const resC = lineSearchDir(curX, netDir, curF, curShift, 0.9);
           curX = resC.x; curF = resC.f; curShift = resC.shift;
           conjDirs.push(netDir);
@@ -2506,20 +2962,19 @@
           const resPrev = lineSearchDir(curX, conjDirs[cd], curF, curShift, 0.55);
           curX = resPrev.x; curF = resPrev.f; curShift = resPrev.shift;
         }
-        if (pass >= 4 && fStart - curF < 1.5e-4) break;
+        if (pass >= 3 && fStart - curF < 1.5e-4) break;
       }
 
-      const fullEv = evalAgainst(curX, refKsFrac, refBands, false);
-      finalBest = { x: curX, f: fullEv.rmse, shift: fullEv.shift };
-      history.push({ iter: stepCounter + 1, rmseMeV: Number((fullEv.rmse * 1000).toFixed(3)) });
+      const fullEv = evalAgainst(curX, refKsFrac, refBands, fullIsHS, false);
+      finalBest = { x: curX, f: fullEv.rawRmse, shift: fullEv.shift };
+      history.push({ iter: stepCounter + 1, rmseMeV: Number((fullEv.rawRmse * 1000).toFixed(3)) });
     } else {
-      // Build initial Nelder-Mead simplex with adaptive step sizes (15% of span)
-      let simplex = [{ x: [...x0], f: initEval.rmse, shift: initEval.shift }];
+      let simplex = [{ x: [...startX], f: startEv.rmse, shift: startEv.shift }];
       for (let i = 0; i < dim; i++) {
         const span = Math.max(0.1, fitParams[i].max - fitParams[i].min);
-        const step = Math.max(0.05 * span, Math.abs(x0[i]) * 0.14);
-        const xi = [...x0];
-        xi[i] = x0[i] + step <= fitParams[i].max ? x0[i] + step : x0[i] - step;
+        const step = Math.max(0.04 * span, Math.abs(startX[i]) * 0.12);
+        const xi = [...startX];
+        xi[i] = startX[i] + step <= fitParams[i].max ? startX[i] + step : startX[i] - step;
         const ev = evaluateObjective(xi);
         simplex.push({ x: clampVec(xi), f: ev.rmse, shift: ev.shift });
       }
@@ -2531,10 +2986,8 @@
             history.push({ iter: iterOffset + it, rmseMeV: Number((simplex[0].f * 1000).toFixed(3)) });
           }
           if (simplex[0].f < 1e-6) break;
-
           const c = new Array(dim).fill(0);
           for (let i = 0; i < dim; i++) for (let j = 0; j < dim; j++) c[j] += simplex[i].x[j] / dim;
-
           const worst = simplex[dim];
           const xr = clampVec(c.map((cj, j) => cj + 1.0 * (cj - worst.x[j])));
           const evR = evaluateObjective(xr);
@@ -2564,8 +3017,9 @@
         simplex.sort((a, b) => a.f - b.f);
       };
 
-      const nm1 = Math.floor(maxIter * 0.65);
-      runNelderMead(nm1, 0);
+      const nmBudget = Math.max(40, Math.round(maxIter * (algorithm === "de_hybrid" ? 0.65 : 1.0)));
+      const nm1 = Math.floor(nmBudget * 0.65);
+      runNelderMead(nm1, stepOffset);
 
       let best = { x: [...simplex[0].x], f: simplex[0].f, shift: simplex[0].shift };
       for (let pass = 0; pass < 4 && best.f > 1e-5; pass++) {
@@ -2576,9 +3030,7 @@
             const cand = [...best.x];
             cand[i] = Math.max(fitParams[i].min, Math.min(fitParams[i].max, cand[i] + sgn * delta));
             const ev = evaluateObjective(cand);
-            if (ev.rmse < best.f) {
-              best = { x: cand, f: ev.rmse, shift: ev.shift };
-            }
+            if (ev.rmse < best.f) best = { x: cand, f: ev.rmse, shift: ev.shift };
           }
         }
       }
@@ -2590,21 +3042,27 @@
         const ev = evaluateObjective(xi);
         simplex.push({ x: clampVec(xi), f: ev.rmse, shift: ev.shift });
       }
-      runNelderMead(maxIter - nm1, nm1);
+      runNelderMead(nmBudget - nm1, stepOffset + nm1);
       const rawBest = simplex[0].f < best.f ? simplex[0] : best;
-      const fullEv = evalAgainst(rawBest.x, refKsFrac, refBands, false);
-      finalBest = { x: rawBest.x, f: fullEv.rmse, shift: fullEv.shift };
-      history.push({ iter: maxIter, rmseMeV: Number((fullEv.rmse * 1000).toFixed(3)) });
+      const fullEv = evalAgainst(rawBest.x, refKsFrac, refBands, fullIsHS, false);
+      finalBest = { x: rawBest.x, f: fullEv.rawRmse, shift: fullEv.shift };
+      history.push({ iter: stepOffset + nmBudget, rmseMeV: Number((fullEv.rawRmse * 1000).toFixed(3)) });
     }
 
     const fittedParams = {};
     for (let i = 0; i < dim; i++) fittedParams[fitParams[i].key] = Number(finalBest.x[i].toFixed(5));
+    const algoLabel = algorithm === "de_only"
+      ? "Differential Evolution (DE/best/1/bin)"
+      : (algorithm === "de_hybrid"
+        ? (dim > 8 ? "DE Global + Powell Conjugate Polish" : "DE Global + Nelder–Mead Polish")
+        : (dim > 8 ? "Powell Conjugate-Direction (Fast)" : "Nelder–Mead Simplex (Fast)"));
 
     return {
-      initialRmseMeV: Number((initEvalFull.rmse * 1000).toFixed(3)),
+      initialRmseMeV: Number((initEvalFull.rawRmse * 1000).toFixed(3)),
       finalRmseMeV: Number((finalBest.f * 1000).toFixed(3)),
       energyShift: Number(finalBest.shift.toFixed(5)),
       evalCount,
+      algorithmUsed: algoLabel,
       fittedParams,
       history
     };
@@ -2622,6 +3080,7 @@
     computeBandPath, compute2DSurface, compute2DBzPolygon, computeDOS, inspectMatrixAtK,
     complexDet, computeEigenVelocities, computeKuboBerryAtK,
     computeTopology, computeRibbon, computeOptics,
+    analyzeRealSpaceHR, symmetrizeWannierHoppings, computeValidationScorecard,
     evalBandEnergiesAtFracKs, runParameterFit
   };
 })(typeof self !== "undefined" ? self : (typeof window !== "undefined" ? window : globalThis));
