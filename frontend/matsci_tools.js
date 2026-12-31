@@ -7581,7 +7581,7 @@ function renderCastepElectronicPlots() {
   if (!bandSeries.length && !pdosCurves.length && !fatBandOverlay) {
     const stripEmpty = document.getElementById("castep-electronic-summary-strip");
     if (stripEmpty) {
-      stripEmpty.innerHTML = `<span><strong>Status:</strong> No Band Structure, DOS, or *.pdos_bin files found in the active calculation.</span>`;
+      stripEmpty.innerHTML = `<span><strong>Status:</strong> No Band Structure, DOS, or <code>*.pdos_bin</code> files found in the active calculation.</span>`;
     }
     ctx.fillStyle = "#334155"; ctx.font = "700 15px Inter, sans-serif"; ctx.textAlign = "center";
     ctx.fillText("No Band Structure or PDOS Data Available", width / 2, height / 2 - 14);
@@ -17984,7 +17984,7 @@ function renderCastepChdiffPlots(opts = {}) {
     if (strip) {
       strip._lastKpiKey = "";
       strip.innerHTML = hasCharg
-        ? `<span><strong>Available *.charg_frm:</strong> ${escapeHtml(job.charg_frm_files.join(", "))} — <button type="button" class="castep-preset-chip" onclick="loadJobChargFrmIntoChdiff()">⚡ Load &amp; Compute Δρ</button></span>`
+        ? `<span><strong>Available:</strong> <code>${escapeHtml(job.charg_frm_files.join(", "))}</code> — <button type="button" class="castep-preset-chip" onclick="loadJobChargFrmIntoChdiff()">⚡ Load &amp; Compute Δρ</button></span>`
         : `<span><strong>Status:</strong> No <code>*.chdiff</code> or <code>*.charg_frm</code> volumetric grid loaded.</span>`;
     }
     ctx.fillStyle = "#334155";
@@ -21089,7 +21089,7 @@ function renderCastepMullikenPane() {
   const bdBody = document.getElementById("castep-mulliken-bonds-tbody");
 
   if (!mull) {
-    if (strip) strip.innerHTML = `<span><strong>Status:</strong> No Mulliken Population Analysis found in this job's <code>.castep</code> output log.</span>`;
+    if (strip) strip.innerHTML = `<span><strong>Status:</strong> No Mulliken Population Analysis found in this job's <code>*.castep</code> output log.</span>`;
     if (spCards) spCards.innerHTML = "";
     if (atBody) atBody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:18px; color:#64748b;">No Mulliken atomic populations in active job. Select a calculation with <code>.castep</code> Mulliken output.</td></tr>`;
     if (bdBody) bdBody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:18px; color:#64748b;">No Mulliken bond populations found.</td></tr>`;
@@ -26314,7 +26314,7 @@ function renderCastepTransportPane() {
   const strip = document.getElementById("castep-transport-summary-strip");
   if (strip) {
     if (!res) {
-      strip.innerHTML = `<span>Load a CASTEP job (<code>*_BandStr.bands</code> / <code>*_DOS.bands</code>) or click <strong>🧪 Janus MoSSe (2026)</strong> above to compute Electron/Hole Mobility μ(n<sub>c</sub>, T), Drude Effective Mass m*<sub>Drude</sub>, and Relaxation Time τ(E).</span>`;
+      strip.innerHTML = `<span><strong>Status:</strong> Load <code>*_BandStr.bands</code> / <code>*_DOS.bands</code> or click <strong>🧪 Janus MoSSe (2026)</strong> to compute μ(n<sub>c</sub>, T), m*<sub>Drude</sub>, and τ(E).</span>`;
     } else {
       const dimBadge = res.is2D
         ? `2D Slab (Ω = ${res.latInfo.area2D.toFixed(2)} Å², n<sub>at</sub>=${res.latInfo.nAtCell})`
@@ -28621,7 +28621,7 @@ function renderCastepStonerPane() {
   const strip = document.getElementById("castep-stoner-summary-strip");
   if (strip) {
     if (!res) {
-      strip.innerHTML = `<span>Load a CASTEP calculation containing <code>*.pdos_bin</code>, <code>*_DOS.bands</code>, or <code>*.xcd</code> to compute Exchange Splitting (Δ<sub>ex</sub>), Spin Polarization P(E<sub>F</sub>), Total Magnetic Moment (M<sub>tot</sub>), Stoner Exchange Parameter (I), and Stoner Criterion I·D(E<sub>F</sub>).</span>`;
+      strip.innerHTML = `<span><strong>Status:</strong> Load <code>*.pdos_bin</code>, <code>*_DOS.bands</code>, or <code>*.xcd</code> to compute Δ<sub>ex</sub>, P(E<sub>F</sub>), M<sub>tot</sub>, and Stoner I·D(E<sub>F</sub>).</span>`;
     } else {
       const pTxt = res.pEf !== null ? `${res.pEf >= 0 ? "+" : ""}${res.pEf.toFixed(1)}%` : "Gapped";
       const iTxt = res.hasStonerI ? `${res.iUsedEv.toFixed(3)} eV${res.iIsManual ? " (Ref)" : ""}` : "N/A (M_tot ≈ 0)";

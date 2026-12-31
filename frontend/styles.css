@@ -39787,5 +39787,105 @@ body.studio-fs-mae #tab-mae .pd-main-stage canvas {
   }
 }
 
+/* ============================================================================
+   v434: Unified Tab Status & Summary Strip Typography, Colors & Geometry
+   Guarantees 100% pixel-identical font, size, color, border, padding, height,
+   and inline file-extension badges across ALL CastAn, Post-Data, XRD & MAE tabs.
+   ============================================================================ */
+.castep-elec-summary-strip,
+.castep-elec-summary-strip.castep-elec-summary-slim,
+.castep-elec-summary-strip.pot-summary-strip,
+.castep-elec-summary-strip.chdiff-kpi-strip,
+.castep-aimd-intro-bar,
+.pd-stage-summary-strip {
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 6px 14px !important;
+  min-height: 36px;
+  padding: 8px 13px !important;
+  margin-bottom: 8px !important;
+  background: var(--primary-tint, #fffbeb) !important;
+  border: 1px solid var(--primary-border, #f0c987) !important;
+  border-radius: 10px !important;
+  font-family: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  line-height: 1.42 !important;
+  color: var(--primary-deep, #78350f) !important;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+.castep-elec-summary-strip:empty,
+.pd-stage-summary-strip:empty {
+  display: none !important;
+}
+.castep-aimd-intro-bar {
+  justify-content: space-between !important;
+}
+/* When Charge Diff KPI pill cards are populated, use compact card-row layout inside the same warm frame */
+.castep-elec-summary-strip.chdiff-kpi-strip:has(.chdiff-kpi-pill) {
+  align-items: stretch !important;
+  gap: 7px !important;
+  padding: 7px 10px !important;
+}
+.castep-elec-summary-strip strong,
+.castep-aimd-intro-bar strong,
+.pd-stage-summary-strip strong {
+  font-family: inherit !important;
+  font-weight: 700 !important;
+}
+.castep-elec-summary-strip code,
+.castep-aimd-intro-bar code,
+.pd-stage-summary-strip code {
+  font-family: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif) !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: #92400e !important;
+  background: rgba(180, 83, 9, 0.10) !important;
+  border: 1px solid rgba(180, 83, 9, 0.22) !important;
+  border-radius: 5px !important;
+  padding: 1px 5px !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0.005em;
+  vertical-align: baseline;
+}
+.castep-aimd-intro-bar sup,
+.castep-aimd-intro-bar sub,
+.pd-stage-summary-strip sup,
+.pd-stage-summary-strip sub {
+  line-height: 0 !important;
+  font-size: 0.76em !important;
+  vertical-align: baseline !important;
+  position: relative !important;
+}
+.castep-aimd-intro-bar sup,
+.pd-stage-summary-strip sup {
+  top: -0.35em;
+}
+.castep-aimd-intro-bar sub,
+.pd-stage-summary-strip sub {
+  top: 0.22em;
+}
+.chdiff-kpi-pill {
+  border-color: #ead7b7;
+}
+@media (max-width: 640px) {
+  .castep-elec-summary-strip,
+  .castep-elec-summary-strip.castep-elec-summary-slim,
+  .castep-elec-summary-strip.pot-summary-strip,
+  .castep-elec-summary-strip.chdiff-kpi-strip,
+  .castep-aimd-intro-bar,
+  .pd-stage-summary-strip {
+    padding: 7px 10px !important;
+    gap: 5px 10px !important;
+    font-size: 11.5px !important;
+  }
+  .castep-elec-summary-strip.chdiff-kpi-strip:has(.chdiff-kpi-pill) {
+    gap: 5px !important;
+    padding: 6px !important;
+  }
+}
+
 
 

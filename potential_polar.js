@@ -2911,9 +2911,10 @@ function _ppDrawPotentialPanel(ctx, rx, ry, rw, rh, an, st) {
     ctx.fillStyle = "#f8fafc"; ctx.fillRect(x0, y0, w, h);
     ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1; ctx.strokeRect(x0, y0, w, h);
     ctx.fillStyle = "#334155"; ctx.font = "700 13.5px Inter, sans-serif"; ctx.textAlign = "center";
-    ctx.fillText("No Electrostatic Potential Profile Loaded", x0 + w / 2, y0 + h / 2 - 12);
+    ctx.fillText("No Electrostatic Potential Profile Loaded", x0 + w / 2, y0 + h / 2 - 14, Math.max(120, w - 24));
     ctx.fillStyle = "#64748b"; ctx.font = "11.5px Inter, sans-serif";
-    ctx.fillText("Load a CASTEP *.cst_esp (raw binary), *Potential Profile.xcd, or *.pot_fmt file via the toolbar button above.", x0 + w / 2, y0 + h / 2 + 12);
+    ctx.fillText("Load a CASTEP *.cst_esp, *Potential Profile.xcd, or *.pot_fmt file", x0 + w / 2, y0 + h / 2 + 8, Math.max(120, w - 24));
+    ctx.fillText("via the Load Pot. toolbar button above.", x0 + w / 2, y0 + h / 2 + 25, Math.max(120, w - 24));
     ctx.restore();
     return { id: "POT", x0, y0, w, h };
   }
@@ -3179,9 +3180,10 @@ function _ppDrawPolarizationPanel(ctx, rx, ry, rw, rh, an, st) {
     ctx.fillStyle = "#f8fafc"; ctx.fillRect(x0, y0, w, h);
     ctx.strokeStyle = "#cbd5e1"; ctx.strokeRect(x0, y0, w, h);
     ctx.fillStyle = "#334155"; ctx.font = "700 13px Inter, sans-serif"; ctx.textAlign = "center";
-    ctx.fillText("No Polarization / Charge Data Found", x0 + w / 2, y0 + h / 2 - 10);
-    ctx.fillStyle = "#64748b"; ctx.font = "11px Inter, sans-serif";
-    ctx.fillText("Load a CASTEP *.castep with calculate_polarisation: true or *Potential Profile.xcd", x0 + w / 2, y0 + h / 2 + 12);
+    ctx.fillText("No Polarization / Charge Data Found", x0 + w / 2, y0 + h / 2 - 14, Math.max(120, w - 24));
+    ctx.fillStyle = "#64748b"; ctx.font = "11.5px Inter, sans-serif";
+    ctx.fillText("Load a CASTEP *.castep (calculate_polarisation: true)", x0 + w / 2, y0 + h / 2 + 8, Math.max(120, w - 24));
+    ctx.fillText("or *Potential Profile.xcd file to resolve P & μ.", x0 + w / 2, y0 + h / 2 + 25, Math.max(120, w - 24));
     ctx.restore();
     return { id: "POL", x0, y0, w, h };
   }
@@ -3445,22 +3447,26 @@ function renderCastepPotentialPane() {
   // 1) Top Compact Summary Strip
   const strip = document.getElementById("castep-pot-summary-strip");
   if (strip) {
-    const potTag = an.pot ? `<span style="color:#6d28d9; font-weight:700;">● ${_ppEsc(an.pot.sourceFile)} (${_ppEsc(an.pot.sourceFormat)})</span>` : `<span style="color:#64748b;">No *.cst_esp / .xcd loaded</span>`;
-    const polTag = an.berrySummary ? `<span style="color:#0f766e; font-weight:700;">● Berry Polarization: Active</span>` : `<span style="color:#64748b;">Berry Phase: Off</span>`;
+    const potTag = an.pot
+      ? `<span style="color:#6d28d9; font-weight:700;">● ${_ppEsc(an.pot.sourceFile)} (${_ppEsc(an.pot.sourceFormat)})</span>`
+      : `<span><strong>Potential:</strong> No <code>*.cst_esp</code> or <code>*.xcd</code> loaded</span>`;
+    const polTag = an.berrySummary
+      ? `<span style="color:#0f766e; font-weight:700;">● Berry Polarization: Active</span>`
+      : `<span><strong>Berry Phase:</strong> Off</span>`;
     const dipTag = an.polar.dipoleCorrMode && an.polar.dipoleCorrMode !== "None"
-      ? `<span><strong>Dipole Corr:</strong> ${_ppEsc(an.polar.dipoleCorrMode)} (${_ppEsc(an.polar.dipoleCorrDir || "Z")}${an.polar.dipoleCorrEnergyEv !== null ? `, dE=${an.polar.dipoleCorrEnergyEv.toFixed(5)} eV` : ""})</span>`
+      ? `<span><strong>Dipole Corr:</strong> ${_ppEsc(an.polar.dipoleCorrMode)} (${_ppEsc(an.polar.dipoleCorrDir || "Z")}${an.polar.dipoleCorrEnergyEv !== null ? `, dE = ${an.polar.dipoleCorrEnergyEv.toFixed(5)} eV` : ""})</span>`
       : "";
     const vacFixTag = an.pot
       ? (an.pot.subtractExtField
           ? `<span style="color:#0f766e; font-weight:700;">● Vac Ext-E Sub: ${an.pot.vacFieldSlopeVA >= 0 ? "+" : "−"}${Math.abs(an.pot.vacFieldSlopeVA).toFixed(3)} V/Å</span>`
           : (an.pot.vacFixMode && an.pot.vacFixMode !== "off"
-              ? `<span style="color:#0f766e; font-weight:700;">● Vac Rectified: ${an.pot.subExtFallback === "flat_asym" ? "Auto Flat (Asym. Vac)" : (an.pot.vacFixMode === "flat" ? "Flat Plateau + De-Ring" : "Smooth E-Slope + De-Ring")} (mL=${an.pot.slopeLeftVA.toFixed(2)}, mR=${an.pot.slopeRightVA.toFixed(2)} eV/Å)</span>`
+              ? `<span style="color:#0f766e; font-weight:700;">● Vac Rectified: ${an.pot.subExtFallback === "flat_asym" ? "Auto Flat (Asym. Vac)" : (an.pot.vacFixMode === "flat" ? "Flat Plateau + De-Ring" : "Smooth E-Slope + De-Ring")} (mL = ${an.pot.slopeLeftVA.toFixed(2)}, mR = ${an.pot.slopeRightVA.toFixed(2)} eV/Å)</span>`
               : (an.pot.needsSlopeFixHint
-                  ? `<span style="color:#b45309; font-weight:700;">⚠ Vacuum slope/ringing detected (m=${Math.max(Math.abs(an.pot.slopeLeftVA), Math.abs(an.pot.slopeRightVA)).toFixed(2)} eV/Å) — enable Vac Fix</span>`
+                  ? `<span style="color:#b45309; font-weight:700;">⚠ Vacuum slope/ringing detected (m = ${Math.max(Math.abs(an.pot.slopeLeftVA), Math.abs(an.pot.slopeRightVA)).toFixed(2)} eV/Å) — enable Vac Fix</span>`
                   : "")))
       : "";
     strip.innerHTML = `
-      <span><strong>System:</strong> ${_ppFmtFormulaHtml(an.crys.formula)} (c=${an.crys.cLen.toFixed(3)} Å, A=${an.crys.areaXY.toFixed(2)} Å², V=${an.crys.vol.toFixed(1)} Å³)</span>
+      <span><strong>System:</strong> ${_ppFmtFormulaHtml(an.crys.formula)} (c = ${an.crys.cLen.toFixed(3)} Å, A = ${an.crys.areaXY.toFixed(2)} Å², V = ${an.crys.vol.toFixed(1)} Å³)</span>
       ${potTag}
       ${polTag}
       ${dipTag}
