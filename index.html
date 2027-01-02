@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=440"
-    onerror="this.href='/static/styles.css?v=440'" />
+  <link rel="stylesheet" href="styles.css?v=446"
+    onerror="this.href='/static/styles.css?v=446'" />
   <link rel="stylesheet" href="vaspan.css?v=432"
     onerror="this.href='/static/vaspan.css?v=432'" />
   <link rel="stylesheet" href="tb_studio.css?v=444"
@@ -10476,10 +10476,15 @@
               <span>⚛️ Shape MAE</span>
               <span class="pd-subtab-pill">E_SOC + E_dip</span>
             </button>
+            <button type="button" class="pd-subtab-btn" data-mae-view="jobgen"
+              onclick="switchMaeSubView('jobgen', this)">
+              <span>⚙️ Job Gen</span>
+              <span class="pd-subtab-pill">CASTEP .zip</span>
+            </button>
           </div>
           <div class="pd-subtab-actions">
             <button type="button" class="pd-subtab-url-btn" onclick="copyMaeToolShareUrl(this)"
-              title="Copy direct URL to Magnetic Anisotropy Energy Analyzer">🔗 Copy Tool Link</button>
+              title="Copy direct URL to Magnetic Anisotropy Energy Analyzer">🔗 Copy Link</button>
             <span class="studio-fs-sep studio-fs-only" aria-hidden="true"></span>
             <button type="button" id="mae-fs-sb-btn" class="pd-subtab-url-btn studio-fs-only studio-fs-chip is-on"
               onclick="StudioFullscreen.toggleSidebar()" title="Show or hide Left Control Sidebar">
@@ -10698,6 +10703,7 @@
           </aside>
 
           <div class="pd-main-stage">
+            <div id="mae-analysis-stage-wrap">
             <div class="pd-stage-summary-strip">
               <span><strong>MAE Studio:</strong> Analyzes magnetocrystalline anisotropy (MAE), angular energy landscapes, VCMA modulation, Bruno SOC, and dipolar shape anisotropy.</span>
             </div>
@@ -10835,6 +10841,8 @@
                 </table>
               </div>
             </div>
+            </div>
+            <div id="mae-jobgen-stage" style="display:none;"></div>
           </div>
         </div>
       </section>
@@ -17000,8 +17008,10 @@
     onerror="this.src='/static/xrd_physics_worker.js?v=380'"></script>
   <script defer src="xrd_simulator.js?v=380"
     onerror="this.src='/static/xrd_simulator.js?v=380'"></script>
-  <script defer src="mae_analyzer.js?v=364"
-    onerror="this.src='/static/mae_analyzer.js?v=364'"></script>
+  <script defer src="mae_analyzer.js?v=446"
+    onerror="this.src='/static/mae_analyzer.js?v=446'"></script>
+  <script defer src="mae_jobgen.js?v=446"
+    onerror="this.src='/static/mae_jobgen.js?v=446'"></script>
   <script defer src="vaspan_paw_data.js?v=398"
     onerror="this.src='/static/vaspan_paw_data.js?v=398'"></script>
   <script defer src="vaspan_structure.js?v=395"

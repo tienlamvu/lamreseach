@@ -163,9 +163,9 @@ function _maeExtractSpinVectorAndAngles(castepTxt, paramTxt, cellTxt, relPath, v
     }
   }
 
-  // Priority 3: .cell / echoed .castep per-atom SPIN=(sx, sy, sz) OR paren-free SPIN = sx sy sz OR .xsd NonCollinearSpin
+  // Priority 3: .cell / echoed .castep per-atom SPIN=(sx sy sz) OR paren-free SPIN = sx sy sz OR .xsd NonCollinearSpin
   const spinTxt = `${cellTxt || ""}\n${castepTxt || ""}`;
-  const spinVecRe = /SPIN\s*[:=]\s*(?:\(\s*([+-]?[\d.]+)\s*[, ]\s*([+-]?[\d.]+)\s*[, ]\s*([+-]?[\d.]+)\s*\)|([+-]?[\d.]+)\s+([+-]?[\d.]+)\s+([+-]?[\d.]+))/gi;
+  const spinVecRe = /SPIN\s*[:=]\s*(?:\(\s*([+-]?[\d.eE+-]+)[\s,]+([+-]?[\d.eE+-]+)[\s,]+([+-]?[\d.eE+-]+)\s*\)|([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+))/gi;
   let sx = 0, sy = 0, sz = 0, cnt = 0, sm;
   while ((sm = spinVecRe.exec(spinTxt)) !== null) {
     const vx = parseFloat(sm[1] ?? sm[4]), vy = parseFloat(sm[2] ?? sm[5]), vz = parseFloat(sm[3] ?? sm[6]);
@@ -248,20 +248,22 @@ function _maeExtractSpinVectorAndAngles(castepTxt, paramTxt, cellTxt, relPath, v
 }
 
 function _maeExtractConditionMeta(relPath, castepTxt, paramTxt, cellTxt) {
-  // 1) Check external E-field from explicit CASTEP inputs first
-  const efBlockRe = /%block\s+external_efield[\s\S]*?([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)[\s\S]*?%endblock/i;
+  // 1) Check external E-field from explicit CASTEP inputs first (require actual digits so unit line 'eV/ang/e' never matches!)
+  const numTok = "([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)";
+  const efBlockRe = new RegExp(`%block\\s+external_efield[\\s\\S]*?(?:^|\\n)\\s*${numTok}\\s+${numTok}\\s+${numTok}[\\s\\S]*?%endblock`, "i");
   const txtAll = `${cellTxt || ""}\n${paramTxt || ""}\n${castepTxt || ""}`;
-  const efM = txtAll.match(efBlockRe) || (castepTxt || "").match(/External\s+electric\s+field[^\n]*?:\s*([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)/i);
+  const efM = txtAll.match(efBlockRe) || (castepTxt || "").match(/External\s+electric\s+field[^\n]*?:\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/i);
   let efield = efM ? parseFloat(efM[3]) : null;
   if (efM && Math.abs(efield) < 1e-6) {
     const ex = parseFloat(efM[1]), ey = parseFloat(efM[2]);
     if (Math.hypot(ex, ey) > 1e-6) efield = Math.hypot(ex, ey);
   }
 
-  // 2) Clean path by stripping orientation / generic run subfolder tokens & filename to infer condition folder
+  // 2) Clean path by stripping orientation / stage / generic run subfolder tokens & filename to infer condition folder
   const normPath = String(relPath || "").replace(/\\/g, "/");
   let cleaned = normPath
-    .replace(/(?:^|\/)(?:001|100|010|110|120|111|oop|ip|perp|theta[_\-=]?\d+(?:\.\d+)?|phi[_\-=]?\d+(?:\.\d+)?|t\d+_p\d+|\d+(?:\.\d+)?\s*deg|[xyzabc])(?=\/|$)/gi, "")
+    .replace(/(?:^|\/)(?:001|100|010|110|120|111|oop|ip|perp|theta[_\-=]?\d+(?:\.\d+)?(?:[_\-]phi[_\-=]?\d+(?:\.\d+)?)?|phi[_\-=]?\d+(?:\.\d+)?|t\d+(?:\.\d+)?_p\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*deg|[xyzabc])(?=\/|$)/gi, "")
+    .replace(/(?:^|\/)(?:0?2_)?stage2[_\-]?soc[_\-]?mae(?=\/|$)/gi, "")
     .replace(/\/[^/]+$/, "")
     .replace(/^\/+|\/+$/g, "");
   // Strip trailing generic single-orientation run subfolder (e.g. dir_1, run_2, calc3, spin_a) when parent directory exists
@@ -269,11 +271,13 @@ function _maeExtractConditionMeta(relPath, castepTxt, paramTxt, cellTxt) {
     cleaned = cleaned.replace(/\/(?:dir|run|calc|job|spin|mag|axis|angle|ori(?:ent)?|pt|step)[_\-]?\w*$/i, "");
   }
 
-  // Extract explicit E-field token from path ONLY when formatted cleanly as E-field (e.g. +1.0V, -0.5V_A, E=0.2)
-  const eFromPath = normPath.match(/(?:^|[\/_\-\s=])([+-]?\d+(?:\.\d+)?)\s*(?:v_a|vpa|v)(?=[\/_\-\s.]|$)/i);
+  // Extract explicit E-field token from path (supports E_+1.0VA_q_0.0, +1.0VA, -0.5V_A, E=0.2)
+  const eFromPath = normPath.match(/(?:^|[\/_\-\s=])(?:E[_\-=])?([+-]?\d+(?:\.\d+)?)\s*(?:v_a|vpa|va|v)(?=[\/_\-\s.]|$)/i);
   if (efield === null && eFromPath) efield = parseFloat(eFromPath[1]);
-  const numM = (cleaned || "").match(/(?:^|[\/_\-\s=])([+-]?\d+(?:\.\d+)?)\s*(?:v_a|vpa|v|fu|f\.u\.|%|gpa|k|ev)?(?=[\/_\-\s]|$)/i);
-  const xVal = efield !== null ? efield : (numM ? parseFloat(numM[1]) : NaN);
+  const qFromPath = normPath.match(/(?:^|[\/_\-\s])q[_\-=]([+-]?\d+(?:\.\d+)?)(?=[\/_\-\s.]|$)/i);
+  const qVal = qFromPath ? parseFloat(qFromPath[1]) : NaN;
+  const numM = (cleaned || "").match(/(?:^|[\/_\-\s=])([+-]?\d+(?:\.\d+)?)\s*(?:v_a|vpa|va|v|fu|f\.u\.|%|gpa|k|ev)?(?=[\/_\-\s]|$)/i);
+  const xVal = efield !== null ? efield : (Number.isFinite(qVal) ? qVal : (numM ? parseFloat(numM[1]) : NaN));
 
   const rootDir = normPath.includes("/") ? normPath.split("/")[0].trim() : "";
   let condName = cleaned ? cleaned.replace(/\//g, " · ") : (rootDir || "");
@@ -1754,6 +1758,17 @@ window.deleteMaePoint = deleteMaePoint;
 
 function renderMaeAll() {
   renderMaeSeriesList();
+  const isJobGen = MAE_STATE.subView === "jobgen";
+  const anWrap = document.getElementById("mae-analysis-stage-wrap");
+  const jgWrap = document.getElementById("mae-jobgen-stage");
+  if (anWrap) anWrap.style.display = isJobGen ? "none" : "";
+  if (jgWrap) jgWrap.style.display = isJobGen ? "" : "none";
+  if (isJobGen) {
+    if (window.MAE_JOBGEN && typeof window.MAE_JOBGEN.render === "function") {
+      window.MAE_JOBGEN.render();
+    }
+    return;
+  }
   renderMaeKpis();
   _maeUpdateDiagnosticBanner();
   renderMaeTables();
@@ -2436,7 +2451,7 @@ function switchMaeSubView(key, btnEl = null) {
   document.querySelectorAll("#tab-mae .pd-subtab-btn").forEach(b => {
     b.classList.toggle("active", b.getAttribute("data-mae-view") === MAE_STATE.subView);
   });
-  resetMaeViewport(true);
+  if (MAE_STATE.subView !== "jobgen") resetMaeViewport(true);
   renderMaeAll();
 }
 window.switchMaeSubView = switchMaeSubView;
