@@ -14,9 +14,12 @@
 (function (global) {
   "use strict";
 
-  // Load Token Shield when executing inside a Web Worker context
+  // Load Token Shield & Syntax-Aware Grammar Engine when executing inside a Web Worker context
   if (typeof global.ENGLISH_TOKEN_SHIELD === "undefined" && typeof importScripts === "function") {
-    try { importScripts("englishTokenShield.js?v=449"); } catch (_) {}
+    try { importScripts("englishTokenShield.js?v=452"); } catch (_) {}
+  }
+  if (typeof global.ENGLISH_GRAMMAR_ENGINE === "undefined" && typeof importScripts === "function") {
+    try { importScripts("englishGrammarEngine.js?v=452"); } catch (_) {}
   }
 
   // --------------------------------------------------------------------------
@@ -87,7 +90,66 @@
     responsiblity: "responsibility", imediately: "immediately", immediatly: "immediately",
     appreciateed: "appreciated", thankyou: "thank you", alot: "a lot",
     irregardless: "regardless", atleast: "at least", infact: "in fact",
-    infront: "in front", aswell: "as well", eventhough: "even though"
+    infront: "in front", aswell: "as well", eventhough: "even though",
+    // Expanded academic & scientific typos (v452)
+    avaliable: "available", availabe: "available",
+    avaialble: "available", correspondig: "corresponding", coresponding: "corresponding",
+    reasoanble: "reasonable", reasonble: "reasonable", reqeust: "request",
+    disscussion: "discussion", discusson: "discussion", insightfull: "insightful",
+    valuble: "valuable", gratefull: "grateful", contributon: "contribution",
+    contributons: "contributions", fundings: "funding", supervized: "supervised",
+    mangement: "management", methodolgy: "methodology", methodoloy: "methodology",
+    exerimental: "experimental", theorectical: "theoretical", theoretcial: "theoretical",
+    computaional: "computational", computatinal: "computational", fundemental: "fundamental",
+    interfacal: "interfacial", hybrdization: "hybridization", hybrization: "hybridization",
+    ferroelectic: "ferroelectric", ferromagetic: "ferromagnetic", antiferromagetic: "antiferromagnetic",
+    piezoelectrc: "piezoelectric", semiconducor: "semiconductor", topologcial: "topological",
+    thermodyanmic: "thermodynamic", thermodyamic: "thermodynamic", crystaline: "crystalline",
+    crystlline: "crystalline", heterostucture: "heterostructure", monolyaer: "monolayer",
+    bilyaer: "bilayer", supercel: "supercell", pseudopotentail: "pseudopotential",
+    hamiltionian: "Hamiltonian", hamiltonain: "Hamiltonian", eigenvalus: "eigenvalues",
+    wavefuntion: "wavefunction", bandstructre: "band structure", vacany: "vacancy",
+    vacanies: "vacancies", intersitital: "interstitial", substituitonal: "substitutional",
+    adsorbtion: "adsorption", desorbtion: "desorption", catalitic: "catalytic",
+    photocatalitic: "photocatalytic", electrocatalitic: "electrocatalytic",
+    spectoscopy: "spectroscopy", diffracton: "diffraction", microscopoy: "microscopy",
+    charcterization: "characterization", characterizaton: "characterization",
+    syntehsis: "synthesis", synthesied: "synthesized", fabricaton: "fabrication",
+    depostion: "deposition", annealling: "annealing", exfoliaton: "exfoliation",
+    correlaton: "correlation", correllation: "correlation", distributon: "distribution",
+    fluctuaton: "fluctuation", oscillaton: "oscillation", propagaton: "propagation",
+    transiton: "transition", transitons: "transitions", modulaton: "modulation",
+    configuraton: "configuration", orientaton: "orientation", coordinaton: "coordination",
+    approximaton: "approximation", interpolaton: "interpolation", extrapolaton: "extrapolation",
+    discretizaton: "discretization", diagonalizaton: "diagonalization",
+    normalizaton: "normalization", linearizaton: "linearization",
+    quantitavely: "quantitatively", qualitavely: "qualitatively",
+    systematicaly: "systematically", experimentalyl: "experimentally",
+    theoreticallyy: "theoretically", simultaneousy: "simultaneously",
+    consequntly: "consequently", nevertheles: "nevertheless", nonetheles: "nonetheless",
+    alternativly: "alternatively", predominatly: "predominantly",
+    substantally: "substantially", dramaticaly: "dramatically",
+    consistenly: "consistently", accuarcy: "accuracy", accurcy: "accuracy",
+    precison: "precision", reliablity: "reliability", sensitivty: "sensitivity",
+    reproducibilty: "reproducibility", compatibilty: "compatibility",
+    feasibilty: "feasibility", applicabilty: "applicability",
+    unprecedentd: "unprecedented", remarkble: "remarkable",
+    promissing: "promising", compeling: "compelling",
+    inconsistant: "inconsistent", independantly: "independently",
+    neccesary: "necessary", sufficent: "sufficient", insuficient: "insufficient",
+    relavant: "relevant", irrelavant: "irrelevant",
+    equivilent: "equivalent", equivalant: "equivalent",
+    proportinal: "proportional", perpendicualr: "perpendicular",
+    paralell: "parallel", parrallel: "parallel",
+    orthognal: "orthogonal", diagonl: "diagonal",
+    boundry: "boundary", boundries: "boundaries",
+    intermdiate: "intermediate", subsequnt: "subsequent",
+    preceeding: "preceding", proceding: "proceeding",
+    exibit: "exhibit", exibits: "exhibits", exibited: "exhibited",
+    occurr: "occur", occurrs: "occurs", occurrred: "occurred",
+    refered: "referred", prefered: "preferred", transfered: "transferred",
+    controled: "controlled", equiped: "equipped", submited: "submitted",
+    omited: "omitted", permited: "permitted", admited: "admitted"
   };
 
   // US <-> UK spelling pairs [us, uk]
@@ -247,90 +309,7 @@
     { re: /\bresponsible for\b/gi, rep: "directed", msg: "Replace 'responsible for' with an active ownership verb like 'led', 'managed', or 'directed'." }
   ];
 
-  // Grammar & Confusables (Correctness, Red)
-  const GRAMMAR_RULES = [
-    // Subject-verb agreement (high-precision patterns)
-    { re: /\b(results|findings|calculations|measurements|experiments|observations|simulations|authors|studies|data|values|curves|spectra|bands)\s+(shows|demonstrates|indicates|reveals|confirms|suggests|proves|exhibits|displays|is|was|has)\b/gi,
-      fixFn: (m) => {
-        const sub = m[1], verb = m[2], lowV = verb.toLowerCase();
-        const map = { is: "are", was: "were", has: "have", shows: "show", demonstrates: "demonstrate", indicates: "indicate", reveals: "reveal", confirms: "confirm", suggests: "suggest", proves: "prove", exhibits: "exhibit", displays: "display" };
-        const fixed = matchCase(verb, map[lowV] || verb.replace(/s$/i, ""));
-        return `${sub} ${fixed}`;
-      },
-      msg: "Subject–verb agreement: plural subject requires a plural verb."
-    },
-    { re: /\b(this study|the study|this work|this paper|the model|the method|the calculation|the simulation|the figure|the table|our analysis|the algorithm)\s+(show|demonstrate|indicate|reveal|confirm|suggest|prove|exhibit|display|are|were|have)\b/gi,
-      fixFn: (m) => {
-        const sub = m[1], verb = m[2], lowV = verb.toLowerCase();
-        const map = { are: "is", were: "was", have: "has", show: "shows", demonstrate: "demonstrates", indicate: "indicates", reveal: "reveals", confirm: "confirms", suggest: "suggests", prove: "proves", exhibit: "exhibits", display: "displays" };
-        return `${sub} ${matchCase(verb, map[lowV] || `${verb}s`)}`;
-      },
-      msg: "Subject–verb agreement: singular subject requires a singular verb."
-    },
-    { re: /\b(they|we|these|those)\s+(is|was|has|does)\b/gi,
-      fixFn: (m) => {
-        const map = { is: "are", was: "were", has: "have", does: "do" };
-        return `${m[1]} ${matchCase(m[2], map[m[2].toLowerCase()])}`;
-      },
-      msg: "Subject–verb agreement: use the plural verb form with plural pronoun/determiner."
-    },
-    { re: /\b(he|she|it)\s+(are|were|have|do)\b(?!\s+(?:not\b|you\b))/gi,
-      fixFn: (m) => {
-        const map = { are: "is", were: "was", have: "has", do: "does" };
-        return `${m[1]} ${matchCase(m[2], map[m[2].toLowerCase()])}`;
-      },
-      msg: "Subject–verb agreement: third-person singular subject requires a singular verb."
-    },
-    { re: /\bthere\s+is\s+(?:many|several|numerous|multiple|few|various)\b/gi,
-      fixFn: (m) => m[0].replace(/\bis\b/i, (v) => matchCase(v, "are")),
-      msg: "Subject–verb agreement: use 'there are' before a plural quantifier."
-    },
-    // Confusables
-    { re: /\b(could|should|would|might|must)\s+of\b/gi,
-      fixFn: (m) => `${m[1]} have`,
-      msg: "Grammatical error: write 'have' instead of 'of' after modal verbs."
-    },
-    { re: /\b(more|less|better|worse|higher|lower|greater|smaller|larger|faster|slower|stronger|weaker|older|younger|earlier|later|rather|other)\s+then\b/gi,
-      fixFn: (m) => `${m[1]} than`,
-      msg: "Confusable word: use 'than' for comparisons, not 'then'."
-    },
-    { re: /\b(the|a|an|this|that|its|their|our|strong|significant|pronounced|direct|indirect|net|overall|quantum|Hall|Rashba|Zeeman|Stark)\s+affect\b(?=\s+(?:of|on|in|is|was|can|may|from|under|at)\b)/gi,
-      fixFn: (m) => `${m[1]} effect`,
-      msg: "Confusable word: use the noun 'effect' (outcome/phenomenon) rather than the verb 'affect'."
-    },
-    { re: /\b(can|will|may|might|could|would|strongly|significantly|directly|adversely|positively|negatively|to)\s+effect\b(?=\s+(?:the|a|an|our|its|their|this|these|performance|stability|anisotropy|magnetism|properties|results|behavior|behaviour)\b)/gi,
-      fixFn: (m) => `${m[1]} affect`,
-      msg: "Confusable word: use the verb 'affect' (to influence) rather than 'effect'."
-    },
-    { re: /\bits\s+(?:a|an|the|not|very|clear|important|worth|essential|possible|necessary|well)\b/gi,
-      fixFn: (m) => m[0].replace(/^its\b/i, (v) => matchCase(v, "it is")),
-      msg: "Missing apostrophe/verb: 'its' is possessive; use 'it is' (or 'it's') here."
-    },
-    { re: /\btheir\s+(?:is|are|was|were)\b/gi,
-      fixFn: (m) => m[0].replace(/^their\b/i, (v) => matchCase(v, "there")),
-      msg: "Confusable word: use 'there' before 'is/are/was/were', not possessive 'their'."
-    },
-    { re: /\bless\s+(?:atoms|electrons|states|bands|points|samples|studies|papers|errors|issues|parameters|layers|iterations|cycles|steps|cases|files|words|sentences)\b/gi,
-      fixFn: (m) => m[0].replace(/^less\b/i, (v) => matchCase(v, "fewer")),
-      msg: "Countable plural noun: use 'fewer' instead of 'less'."
-    },
-    { re: /\bfirst-principal\b|\bfirst principal\b/gi,
-      rep: "first-principles",
-      msg: "Confusable word: scientific calculations are 'first-principles' (fundamental laws), not 'principal'."
-    },
-    { re: /\b(does|did|do|can|could|will|would|may|might|should|must|to)\s+loose\b/gi,
-      fixFn: (m) => `${m[1]} lose`,
-      msg: "Confusable word: use the verb 'lose' (misplace/forfeit) rather than the adjective 'loose'."
-    },
-    { re: /\bwas\s+lead\s+by\b|\bwere\s+lead\s+by\b|\bhas\s+lead\s+to\b|\bhave\s+lead\s+to\b/gi,
-      fixFn: (m) => m[0].replace(/\blead\b/i, "led"),
-      msg: "Past participle of 'lead' is 'led'."
-    },
-    { re: /\b(insure)\s+that\b/gi,
-      fixFn: (m) => `${matchCase(m[1], "ensure")} that`,
-      msg: "Use 'ensure' (make certain) rather than 'insure' (financial insurance)."
-    }
-  ];
+  // Core syntax-aware grammar & confusables are handled by ENGLISH_GRAMMAR_ENGINE (englishGrammarEngine.js).
 
   // Document-wide hyphenation / terminology consistency pairs [canonicalA, variantB, label]
   const CONSISTENCY_PAIRS = [
@@ -701,53 +680,36 @@
         );
       }
 
-      // 1C. Phonetic "a" vs "an" (works across shielded acronyms like "an XRD", "a DFT" by peeking at orig!)
-      const artRe = /\b(a|an)\s+([A-Za-z][A-Za-z0-9\-]*)\b/gi;
-      let am;
-      while ((am = artRe.exec(orig)) !== null) {
-        if (sb.shield.isOffsetShielded(am.index, am.index + am[1].length)) continue;
-        const art = am[1], artLow = art.toLowerCase();
-        const nextW = am[2];
-        // Skip single-letter variables like "a z-axis" or "a k-point"
-        if (nextW.length === 1 && !/^[AEIOU]$/i.test(nextW)) continue;
-        let wantsAn = false;
-        // All-caps acronyms (2-6 letters): check phonetic letter sound (XRD -> "ex-ar-dee" -> an, DFT -> "dee-ef-tee" -> a)
-        if (/^[A-Z]{2,6}s?$/.test(nextW) && !/^(?:NASA|LASER|RADAR|SCUBA|ASCII|VASP|CASTEP|WANNIER|BAND|DOS|PDOS|SPIN|SLAB|BULK|CELL|ATOM|DATA)$/.test(nextW)) {
-          wantsAn = ACRONYM_VOWEL_SOUND_LETTERS.has(nextW[0]);
-        } else if (A_EXCEPTIONS_VOWEL_SOUND.test(nextW)) {
-          wantsAn = true;
-        } else if (AN_EXCEPTIONS_CONSONANT_SOUND.test(nextW)) {
-          wantsAn = false;
-        } else {
-          wantsAn = /^[aeiou]/i.test(nextW);
-        }
-        if (wantsAn && artLow === "a") {
-          const rep = `${matchCase(art, "an")} ${nextW}`;
-          addIssue(sb.id, am.index, am.index + am[0].length, am[0], rep, "correctness", "article_a_an",
-            "Use 'an' before a vowel sound",
-            `'${nextW}' begins with a vowel sound; use 'an' instead of 'a'.`,
-            { safeAutoFix: true, allowShieldedTail: true }
-          );
-        } else if (!wantsAn && artLow === "an") {
-          const rep = `${matchCase(art, "a")} ${nextW}`;
-          addIssue(sb.id, am.index, am.index + am[0].length, am[0], rep, "correctness", "article_a_an",
-            "Use 'a' before a consonant sound",
-            `'${nextW}' begins with a consonant sound (like /y/ or /w/); use 'a' instead of 'an'.`,
-            { safeAutoFix: true, allowShieldedTail: true }
+      // 1C & 1D. Syntax-Aware Grammar Engine (Clause SVA, Verb Forms, Determiner-Noun,
+      //          Phonetic a/an, Academic Prepositions, Confusables & Punctuation Mechanics)
+      const gramMod = global.ENGLISH_GRAMMAR_ENGINE;
+      let parsedSentences = null;
+      if (gramMod && typeof gramMod.analyzeBlockGrammar === "function") {
+        const gRes = gramMod.analyzeBlockGrammar(orig, masked, sb.shield, {
+          effectiveVariant,
+          domain,
+          formality
+        });
+        parsedSentences = gRes.sentences;
+        for (const gi of gRes.issues) {
+          addIssue(sb.id, gi.start, gi.end, gi.origText, gi.replacement, gi.category, gi.ruleId,
+            gi.title, gi.explanation, { safeAutoFix: gi.safeAutoFix, allowShieldedTail: gi.allowShieldedTail }
           );
         }
-      }
-
-      // 1D. Core Grammar & Confusables (Correctness, Red)
-      for (const r of GRAMMAR_RULES) {
-        r.re.lastIndex = 0;
-        let gm;
-        while ((gm = r.re.exec(masked)) !== null) {
-          const rep = r.fixFn ? r.fixFn(gm) : matchCase(gm[0], r.rep);
-          if (rep === gm[0]) continue;
-          addIssue(sb.id, gm.index, gm.index + gm[0].length, gm[0], rep, "correctness", "grammar_rule",
-            "Grammar & usage", r.msg, { safeAutoFix: true }
-          );
+      } else {
+        // Minimal fallback if grammar module wasn't loaded
+        const artRe = /\b(a|an)\s+([A-Za-z][A-Za-z0-9\-]*)\b/gi;
+        let am;
+        while ((am = artRe.exec(orig)) !== null) {
+          if (sb.shield.isOffsetShielded(am.index, am.index + am[1].length)) continue;
+          const art = am[1], artLow = art.toLowerCase(), nextW = am[2];
+          if (nextW.length === 1 && !/^[AEIOU]$/i.test(nextW)) continue;
+          let wantsAn = A_EXCEPTIONS_VOWEL_SOUND.test(nextW) ? true : (AN_EXCEPTIONS_CONSONANT_SOUND.test(nextW) ? false : /^[aeiou]/i.test(nextW));
+          if (wantsAn && artLow === "a") {
+            addIssue(sb.id, am.index, am.index + am[0].length, am[0], `${matchCase(art, "an")} ${nextW}`, "correctness", "article_a_an", "Use 'an' before a vowel sound", `'${nextW}' begins with a vowel sound.`, { safeAutoFix: true, allowShieldedTail: true });
+          } else if (!wantsAn && artLow === "an") {
+            addIssue(sb.id, am.index, am.index + am[0].length, am[0], `${matchCase(art, "a")} ${nextW}`, "correctness", "article_a_an", "Use 'a' before a consonant sound", `'${nextW}' begins with a consonant sound.`, { safeAutoFix: true, allowShieldedTail: true });
+          }
         }
       }
 
@@ -864,12 +826,21 @@
       }
 
       // 1J. Sentence-level analysis: Run-on length, Passive voice (Goals-aware), Repetitive starters, Tone
-      const sentRe = /[^.!?\n]+(?:[.!?]+|$)/g;
-      let sm;
+      //     Uses abbreviation-aware sentence splitter (never breaks on "Fig. 1", "Eq. (2)", "et al.")!
+      const sentList = parsedSentences || (() => {
+        const list = [];
+        const sentRe = /[^.!?\n]+(?:[.!?]+|$)/g;
+        let m2;
+        while ((m2 = sentRe.exec(orig)) !== null) {
+          const st = m2[0].trim();
+          if (st) list.push({ start: m2.index + m2[0].indexOf(st), end: m2.index + m2[0].indexOf(st) + st.length, text: st });
+        }
+        return list;
+      })();
       const prevStarters = [];
       const maxLen = audience === "expert" ? 44 : (audience === "general" ? 32 : 38);
-      while ((sm = sentRe.exec(orig)) !== null) {
-        const sTxt = sm[0].trim();
+      for (const sObj of sentList) {
+        const sTxt = sObj.text;
         if (!sTxt || sTxt.length < 4) continue;
         const sWords = (sTxt.match(/\b[A-Za-z0-9\-]+\b/g) || []);
         const wLen = sWords.length;
@@ -880,8 +851,7 @@
         // Long sentence clarity flag
         if (!sb.isHeading && domain !== "creative" && wLen > maxLen) {
           const leadSpan = Math.min(sTxt.length, 48);
-          const sStart = sm.index + sm[0].indexOf(sTxt);
-          addIssue(sb.id, sStart, sStart + leadSpan, sTxt.slice(0, leadSpan), null, "clarity", "long_sentence",
+          addIssue(sb.id, sObj.start, sObj.start + leadSpan, sTxt.slice(0, leadSpan), null, "clarity", "long_sentence",
             `Long sentence (${wLen} words)`,
             `This sentence is ${wLen} words long (recommended ≤ ${maxLen} words for ${audience} readers). Consider splitting it into two clearer sentences.`
           );
@@ -895,7 +865,7 @@
           // Relax in Methods section for Academic & Creative domains; flag in CV/Business or non-Methods when active preferred
           const shouldFlagPassive = !inMethods && domain !== "creative" && (domain === "cv" || domain === "business" || (domain === "academic" && /\b(?:it was found|it is shown|is observed by us|were investigated by us)\b/i.test(sTxt)));
           if (shouldFlagPassive) {
-            const absStart = sm.index + sm[0].indexOf(sTxt) + pMatch.index;
+            const absStart = sObj.start + pMatch.index;
             addIssue(sb.id, absStart, absStart + pMatch[0].length, pMatch[0], null, "clarity", "passive_voice",
               "Passive voice",
               domain === "academic"
@@ -911,8 +881,7 @@
         if (prevStarters.length >= 3 && firstW.length >= 2) {
           const n = prevStarters.length;
           if (prevStarters[n - 1] === prevStarters[n - 2] && prevStarters[n - 2] === prevStarters[n - 3]) {
-            const sStart = sm.index + sm[0].indexOf(sTxt);
-            addIssue(sb.id, sStart, sStart + sWords[0].length, sWords[0], null, "engagement", "repetitive_start",
+            addIssue(sb.id, sObj.start, sObj.start + sWords[0].length, sWords[0], null, "engagement", "repetitive_start",
               "Repetitive sentence opening",
               `Three consecutive sentences start with '${sWords[0]}'. Vary sentence openings to improve rhythm.`
             );

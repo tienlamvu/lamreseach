@@ -208,7 +208,7 @@
       if (this.worker) return;
       if (typeof Worker !== "function") return;
       try {
-        const w = new Worker("englishProofreadWorker.js?v=449");
+        const w = new Worker("englishProofreadWorker.js?v=452");
         w.onmessage = (ev) => {
           const msg = ev.data || {};
           if (msg.id !== this.workerReqId) return; // drop stale response

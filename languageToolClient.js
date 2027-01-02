@@ -199,8 +199,56 @@
   }
 
   // --------------------------------------------------------------------------
-  // 2. LanguageTool Category Mapping & Issue Normalization
+  // 2. LanguageTool Category Mapping, Scientific Post-Filter & Normalization
   // --------------------------------------------------------------------------
+  const PLACEHOLDER_SENSITIVE_LT_RULES = new Set([
+    "EN_A_VS_AN", "A_NNS", "SINGULAR_AGREEMENT_SENT_START", "HE_VERB_AGR", "IT_VBZ",
+    "PERS_PRONOUN_AGREEMENT", "THE_SUPERLATIVE", "DOUBLE_PUNCTUATION", "UPPERCASE_SENTENCE_START",
+    "ENGLISH_WORD_REPEAT_RULE", "WHITESPACE_RULE"
+  ]);
+
+  function shouldIgnoreScientificLtMatch(match, payload, relStart, relEnd, mapped, goals, block) {
+    const rule = match.rule || {};
+    const ruleId = String(rule.id || "").toUpperCase();
+    const orig = String(mapped?.origText || "");
+    const low = orig.toLowerCase();
+    const domain = (goals && goals.domain) || "academic";
+
+    // 1. Suppress LT false hits caused by synthetic placeholders right before/after the span
+    if (PLACEHOLDER_SENSITIVE_LT_RULES.has(ruleId)) {
+      for (const p of payload.pieces) {
+        if (!p.isPlaceholder) continue;
+        if (Math.abs(relEnd - p.ltStart) <= 2 || Math.abs(relStart - p.ltEnd) <= 2) {
+          return true;
+        }
+      }
+    }
+
+    // 2. Scientific English: "data are/were/have/show..." is 100% standard academic plural!
+    if (/\bdata\s+(?:are|were|have|show|demonstrate|indicate|reveal|confirm|suggest|support|remain)\b/i.test(orig) ||
+        (low === "are" && /\bdata\b/i.test(payload.originalText.slice(Math.max(0, mapped.start - 70), mapped.start)))) {
+      const firstRep = match.replacements && match.replacements[0] && String(match.replacements[0].value || "").toLowerCase();
+      if (firstRep === "is" || firstRep === "was" || firstRep === "has" || /\bdata\s+is\b/.test(firstRep)) {
+        return true;
+      }
+    }
+
+    // 3. Relax passive voice flags inside Academic Methods / Experimental / Computational sections
+    if (domain === "academic" && (ruleId.includes("PASSIVE") || ruleId.includes("WEAK_VERB"))) {
+      const sec = String(block?.sectionHeading || "").toLowerCase();
+      if (/\b(method|methods|methodology|computational|experimental|procedure|materials)\b/.test(sec)) {
+        return true;
+      }
+    }
+
+    // 4. Ignore false casing/spelling hits on "Fig." / "Eq." / "Ref." / "Sec." abbreviations
+    if (/^(?:Fig|Eq|Ref|Sec|Ch|Vol|No)\.$/.test(orig) && (ruleId.includes("UPPERCASE") || ruleId.includes("DOT"))) {
+      return true;
+    }
+
+    return false;
+  }
+
   function mapLtCategory(match) {
     const rule = match.rule || {};
     const catId = String((rule.category && rule.category.id) || "").toUpperCase();
@@ -407,6 +455,11 @@
             continue;
           }
 
+          if (shouldIgnoreScientificLtMatch(m, slot.item.payload, relStart, relEnd, mapped, goals, slot.item.block)) {
+            shieldedDropped++;
+            continue;
+          }
+
           // Respect Personal Dictionary & STEM Terminology Pack for spelling rules
           const rule = m.rule || {};
           const isSpelling = String(rule.issueType || "").toLowerCase() === "misspelling" ||
@@ -494,17 +547,33 @@
   }
 
   /**
-   * Merges Layer 1 (Offline Web Worker) and Layer 2 (Live LanguageTool) issues
-   * cleanly without overlapping duplicates on the same span.
+   * Merges Layer 1 (Syntax-Aware Offline Web Worker) and Layer 2 (Live LanguageTool)
+   * issues cleanly without overlapping duplicates. Enriches overlapping spans with
+   * LanguageTool's alternative suggestions while preserving specialized scientific,
+   * consistency, and token-shield rules.
    */
   function mergeLayerIssues(localIssues, ltIssues, blockOrder) {
-    const merged = [...(localIssues || [])];
+    const SPECIALIZED_LOCAL_PREFIXES = ["dialect_", "consist_", "oxford_comma", "undefined_acronym", "compound_hyphen", "formal_contraction", "spelling_typo"];
+    const merged = (localIssues || []).map(it => ({ ...it }));
+
     for (const lt of (ltIssues || [])) {
-      const overlaps = merged.some(loc =>
+      const overlapIdx = merged.findIndex(loc =>
         loc.blockId === lt.blockId && loc.start < lt.end && loc.end > lt.start
       );
-      if (!overlaps) {
+      if (overlapIdx === -1) {
         merged.push(lt);
+      } else {
+        const loc = merged[overlapIdx];
+        const isSpecialized = SPECIALIZED_LOCAL_PREFIXES.some(p => String(loc.ruleId || "").startsWith(p));
+        if (!isSpecialized && lt.replacement != null && loc.category === lt.category) {
+          // Merge extra alternative chips from LanguageTool onto the matched issue
+          const alts = Array.from(new Set([
+            ...(loc.replacement != null ? [loc.replacement] : []),
+            ...(Array.isArray(loc.alternatives) ? loc.alternatives : []),
+            ...(Array.isArray(lt.alternatives) ? lt.alternatives : [lt.replacement])
+          ].filter(v => v != null && v !== "")));
+          loc.alternatives = alts.slice(0, 5);
+        }
       }
     }
     const orderMap = new Map((blockOrder || []).map((id, i) => [id, i]));
