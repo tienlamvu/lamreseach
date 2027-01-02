@@ -144,6 +144,10 @@ const TAB_TITLES = {
     "PDF Reader & Converter Studio",
     "Client-side Pro PDF Viewer, Annotator, Page Organizer, Redaction, Multi-Format Converter & OCR"
   ],
+  "extension-english-studio": [
+    "English Writing Studio",
+    "Grammarly-Grade Proofreader, Word-Like Rich Editor & Lossless Microsoft Word (.docx) Round-Trip Reviser"
+  ],
   "cv": [
     "Academic Curriculum Vitae",
     "Complete Materials Science PhD Academic CV — Education, Publications, Skills, Conferences & Awards"
@@ -309,7 +313,7 @@ function confirmAction(message, itemDesc = "") {
   });
 }
 
-const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "vasp-tutorial", "tight-binding", "weekly-report", "manuscript", "toolkit", "extension-pdf", "cv"];
+const TABS_ORDER = ["dashboard", "dft-theory", "news", "scholar", "literature", "calendar", "structures", "castep", "post-data", "xrd", "mae", "vaspan", "vasp-tutorial", "tight-binding", "weekly-report", "manuscript", "toolkit", "extension-pdf", "extension-english-studio", "cv"];
 
 const TAB_META = {
   "dashboard": ["📊", "Dashboard"],
@@ -330,6 +334,7 @@ const TAB_META = {
   "manuscript": ["🎯", "Journal Finder & Plag"],
   "toolkit": ["⚛️", "Periodic Table & Calc"],
   "extension-pdf": ["📑", "PDF Reader & Converter"],
+  "extension-english-studio": ["✍️", "English Writing Studio"],
   "cv": ["📜", "Academic CV"]
 };
 
@@ -385,6 +390,7 @@ const TAB_GROUP_MAP = {
   "dft-theory": "theory-tools",
   "toolkit": "theory-tools",
   "extension-pdf": "theory-tools",
+  "extension-english-studio": "theory-tools",
   "scholar": "research",
   "literature": "research",
   "manuscript": "research",
@@ -406,6 +412,7 @@ const TAB_URL_SLUGS = {
   "dft-theory": "theory-tools/dft-theory",
   "toolkit": "theory-tools/periodic-table",
   "extension-pdf": "theory/pdf-reader",
+  "extension-english-studio": "theory/english-studio",
   "scholar": "research/scholar",
   "literature": "research/references",
   "manuscript": "research/journal-plagiarism",
@@ -588,7 +595,16 @@ const TAB_SLUG_TO_ID = (() => {
     "pdf": "extension-pdf",
     "theory/pdf-reader": "extension-pdf",
     "theory-tools/pdf-reader": "extension-pdf",
-    "theory-tools/extension/pdf-reader": "extension-pdf"
+    "theory-tools/extension/pdf-reader": "extension-pdf",
+    "extension-english-studio": "extension-english-studio",
+    "english-studio": "extension-english-studio",
+    "english-writing": "extension-english-studio",
+    "writing-studio": "extension-english-studio",
+    "grammar": "extension-english-studio",
+    "proofreader": "extension-english-studio",
+    "theory/english-studio": "extension-english-studio",
+    "theory-tools/english-studio": "extension-english-studio",
+    "theory-tools/extension/english-studio": "extension-english-studio"
   });
   return map;
 })();
@@ -710,6 +726,7 @@ function updatePageDocumentTitle(tabId, itemLabel = "") {
     "manuscript": "Journal & Plagiarism",
     "toolkit": "Periodic Table & Toolkit",
     "extension-pdf": "PDF Reader & Converter",
+    "extension-english-studio": "English Writing Studio",
     "cv": "Academic CV",
     "profile": "Profile Settings"
   }[tabId] || siteName;
@@ -1162,7 +1179,7 @@ document.addEventListener("keydown", (ev) => {
 // Esc / Shift+F shortcuts, and automatic high-DPI 3D & plot canvas reflow.
 // ============================================================================
 (function initStudioFullscreenController() {
-  const ALL_STUDIOS = ["castep", "vaspan", "tight-binding", "post-data", "xrd", "mae", "extension-pdf"];
+  const ALL_STUDIOS = ["castep", "vaspan", "tight-binding", "post-data", "xrd", "mae", "extension-pdf", "extension-english-studio"];
   const PD_LIKE_STUDIOS = new Set(["post-data", "xrd", "mae"]);
   const STUDIO_TITLES = {
     castep: "CastAn Workbench",
@@ -1171,7 +1188,8 @@ document.addEventListener("keydown", (ev) => {
     "post-data": "Post-Processing Studio",
     xrd: "X-ray Diffraction Simulator",
     mae: "Magnetic Anisotropy Energy Studio",
-    "extension-pdf": "PDF Reader & Converter Studio"
+    "extension-pdf": "PDF Reader & Converter Studio",
+    "extension-english-studio": "English Writing Studio"
   };
   const FS_SIZES_LS_KEY = "studio_fs_sizes_v1";
   const FS_DEFAULTS = {
@@ -1181,7 +1199,8 @@ document.addEventListener("keydown", (ev) => {
     "post-data": { sidebar: 288 },
     xrd: { sidebar: 288 },
     mae: { sidebar: 288 },
-    "extension-pdf": { sidebar: 248 }
+    "extension-pdf": { sidebar: 248 },
+    "extension-english-studio": { sidebar: 360 }
   };
 
   function _normSid(studioId) {
@@ -1534,6 +1553,12 @@ document.addEventListener("keydown", (ev) => {
             window.PdfExtensionStudio.onStudioFullscreenChanged();
           }
         } catch (_) {}
+      } else if (target === "extension-english-studio") {
+        try {
+          if (window.EnglishWritingStudio && typeof window.EnglishWritingStudio.onStudioFullscreenChanged === "function") {
+            window.EnglishWritingStudio.onStudioFullscreenChanged();
+          }
+        } catch (_) {}
       }
     };
     requestAnimationFrame(() => {
@@ -1777,6 +1802,10 @@ function switchTab(tabId, btnEl, opts = {}) {
     if (window.PdfExtensionStudio && typeof window.PdfExtensionStudio.init === "function") {
       const mParam = new URLSearchParams(window.location.search).get("mode") || opts.pdfMode || undefined;
       window.PdfExtensionStudio.init(mParam);
+    }
+  } else if (tabId === "extension-english-studio") {
+    if (window.EnglishWritingStudio && typeof window.EnglishWritingStudio.init === "function") {
+      window.EnglishWritingStudio.init();
     }
   } else if (tabId === "scholar") {
     if (typeof initScholarSearchTab === "function") initScholarSearchTab();

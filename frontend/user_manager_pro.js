@@ -1784,7 +1784,7 @@
     } else if (actionVal === "preset_readonly") {
       ac.MODULE_CATALOG.forEach(m => {
         if (m.type === "bool") {
-          next[m.key] = ["public_dashboard", "public_news", "public_cv", "public_dft_theory", "public_literature", "theory_periodic", "extension_pdf", "theory_scholar"].includes(m.key);
+          next[m.key] = ["public_dashboard", "public_news", "public_cv", "public_dft_theory", "public_literature", "theory_periodic", "extension_pdf", "extension_english_studio", "theory_scholar"].includes(m.key);
         } else if (m.key === "calendar_sync") {
           next[m.key] = "read";
         } else {
@@ -2167,7 +2167,7 @@
         if (el.type === "checkbox" && isComp) el.checked = true;
       } else if (preset === "readonly") {
         if (el.type === "checkbox") {
-          el.checked = ["public_dashboard", "public_news", "public_cv", "public_dft_theory", "public_literature", "theory_periodic", "extension_pdf", "theory_scholar"].includes(k);
+          el.checked = ["public_dashboard", "public_news", "public_cv", "public_dft_theory", "public_literature", "theory_periodic", "extension_pdf", "extension_english_studio", "theory_scholar"].includes(k);
         } else {
           el.value = k === "calendar_sync" ? "read" : "none";
         }
