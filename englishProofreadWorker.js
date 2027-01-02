@@ -16,7 +16,7 @@
 
   // Load Token Shield when executing inside a Web Worker context
   if (typeof global.ENGLISH_TOKEN_SHIELD === "undefined" && typeof importScripts === "function") {
-    try { importScripts("englishTokenShield.js?v=448"); } catch (_) {}
+    try { importScripts("englishTokenShield.js?v=449"); } catch (_) {}
   }
 
   // --------------------------------------------------------------------------
@@ -466,8 +466,11 @@
 
     const effectiveVariant = variant === "us" ? "us" : (variant === "uk" ? "uk" : (usCount >= ukCount ? "us" : "uk"));
 
+    const consistencyGroups = [];
+
     // Emit dialect consistency issues
     if (variant === "us" || (variant === "auto" && usCount > 0 && ukCount > 0 && effectiveVariant === "us")) {
+      const beforeLen = issues.length;
       ukHits.forEach(h => {
         addIssue(h.blockId, h.start, h.end, h.orig, h.target, "consistency", "dialect_us_uk",
           "British vs. American English",
@@ -477,7 +480,19 @@
           { safeAutoFix: true, consistencyKey: "dialect" }
         );
       });
+      if (issues.length > beforeLen) {
+        consistencyGroups.push({
+          key: "dialect",
+          label: "US vs. UK English",
+          majorityForm: "US English",
+          minorityForm: "UK English",
+          majorityCount: usCount,
+          minorityCount: issues.length - beforeLen,
+          canUnifyAll: true
+        });
+      }
     } else if (variant === "uk" || (variant === "auto" && usCount > 0 && ukCount > 0 && effectiveVariant === "uk")) {
+      const beforeLen = issues.length;
       usHits.forEach(h => {
         addIssue(h.blockId, h.start, h.end, h.orig, h.target, "consistency", "dialect_us_uk",
           "American vs. British English",
@@ -487,6 +502,17 @@
           { safeAutoFix: true, consistencyKey: "dialect" }
         );
       });
+      if (issues.length > beforeLen) {
+        consistencyGroups.push({
+          key: "dialect",
+          label: "UK vs. US English",
+          majorityForm: "UK English",
+          minorityForm: "US English",
+          majorityCount: ukCount,
+          minorityCount: issues.length - beforeLen,
+          canUnifyAll: true
+        });
+      }
     }
 
     // Document-wide consistency pairs (hyphenation, Fig./Figure, 2D/2-D, etc.)
@@ -505,6 +531,7 @@
         const minority = keepA ? hitsB : hitsA;
         const majorityForm = keepA ? cp.aForm : cp.bForm;
         const minForm = keepA ? cp.bForm : cp.aForm;
+        const beforeLen = issues.length;
         minority.forEach(h => {
           const rep = cp.prefixOnly
             ? h.orig.replace(new RegExp(`^${minForm.replace(".", "\\.")}`, "i"), majorityForm)
@@ -515,6 +542,104 @@
             { safeAutoFix: true, consistencyKey: cp.aForm }
           );
         });
+        if (issues.length > beforeLen) {
+          consistencyGroups.push({
+            key: cp.aForm,
+            label: cp.label,
+            majorityForm,
+            minorityForm: minForm,
+            majorityCount: keepA ? hitsA.length : hitsB.length,
+            minorityCount: issues.length - beforeLen,
+            canUnifyAll: true
+          });
+        }
+      }
+    }
+
+    // Serial (Oxford) comma consistency across document: "A, B, and C" vs "A, B and C"
+    const oxfordWith = [], oxfordWithout = [];
+    const oxWithRe = /\b([A-Za-z][A-Za-z\-]{1,18}),\s+([A-Za-z][A-Za-z\-]{1,18}),\s+(and|or)\s+([A-Za-z][A-Za-z\-]{1,18})\b/g;
+    const oxNoRe = /\b([A-Za-z][A-Za-z\-]{1,18}),\s+([A-Za-z][A-Za-z\-]{1,18})\s+(and|or)\s+([A-Za-z][A-Za-z\-]{1,18})\b/g;
+    for (const sb of shieldedBlocks) {
+      const txt = sb.shield.maskedSameLen;
+      let m;
+      oxWithRe.lastIndex = 0;
+      while ((m = oxWithRe.exec(txt)) !== null) {
+        oxfordWith.push({ blockId: sb.id, start: m.index, end: m.index + m[0].length, orig: m[0], alt: `${m[1]}, ${m[2]} ${m[3]} ${m[4]}` });
+      }
+      oxNoRe.lastIndex = 0;
+      while ((m = oxNoRe.exec(txt)) !== null) {
+        oxfordWithout.push({ blockId: sb.id, start: m.index, end: m.index + m[0].length, orig: m[0], alt: `${m[1]}, ${m[2]}, ${m[3]} ${m[4]}` });
+      }
+    }
+    if (oxfordWith.length > 0 && oxfordWithout.length > 0) {
+      const preferOxford = oxfordWith.length >= oxfordWithout.length;
+      const minList = preferOxford ? oxfordWithout : oxfordWith;
+      const beforeLen = issues.length;
+      minList.forEach(h => {
+        addIssue(h.blockId, h.start, h.end, h.orig, h.alt, "consistency", "oxford_comma",
+          "Serial (Oxford) comma inconsistency",
+          preferOxford
+            ? `Your document predominantly uses the Oxford comma (${oxfordWith.length}× vs ${oxfordWithout.length}×). Add the serial comma for consistency.`
+            : `Your document omits the Oxford comma (${oxfordWithout.length}× vs ${oxfordWith.length}×). Remove this serial comma for consistency.`,
+          { safeAutoFix: true, consistencyKey: "oxford_comma" }
+        );
+      });
+      if (issues.length > beforeLen) {
+        consistencyGroups.push({
+          key: "oxford_comma",
+          label: "Serial (Oxford) comma",
+          majorityForm: preferOxford ? "Oxford comma (A, B, and C)" : "No Oxford comma (A, B and C)",
+          minorityForm: preferOxford ? "No Oxford comma" : "Oxford comma",
+          majorityCount: preferOxford ? oxfordWith.length : oxfordWithout.length,
+          minorityCount: issues.length - beforeLen,
+          canUnifyAll: true
+        });
+      }
+    }
+
+    // Undefined Acronym Auditor (Academic & Technical writing — flags acronyms used before definition)
+    if (domain === "academic" || domain === "technical") {
+      const COMMON_KNOWN_ACRONYMS = new Set([
+        "US","UK","EU","UN","ID","OK","AI","IT","TV","AM","PM","PHD","DNA","RNA","ATP","URL","URI","DOI","PDF",
+        "HTML","CSS","JSON","XML","CSV","API","CPU","GPU","RAM","SSD","USB","CEO","CTO","MIT","NASA","IEEE",
+        "SKKU","VASP","CASTEP","QE","SI","IR","UV","AC","DC","RF","LED","OLED","CMOS","LCD","RGB","NMR","MRI",
+        "CT","PET","II","III","IV","VI","VII","VIII","IX","XI","XII","FIG","EQ","REF","NO","VS","ET","AL"
+      ]);
+      const definedAcronyms = new Set();
+      const firstSeenAcronyms = new Map();
+      const acrRe = /\b([A-Z]{2,6})\b/g;
+      for (const sb of shieldedBlocks) {
+        if (sb.isHeading) continue;
+        const origTxt = sb.text;
+        // Detect parenthetical definitions like "density functional theory (DFT)"
+        const defRe = /\(([A-Z]{2,6})\)/g;
+        let dm;
+        while ((dm = defRe.exec(origTxt)) !== null) {
+          definedAcronyms.add(dm[1]);
+        }
+        acrRe.lastIndex = 0;
+        let am;
+        while ((am = acrRe.exec(origTxt)) !== null) {
+          const acr = am[1];
+          if (COMMON_KNOWN_ACRONYMS.has(acr) || definedAcronyms.has(acr)) continue;
+          if (sb.shield.isOffsetShielded(am.index, am.index + acr.length)) continue;
+          if (shieldMod && shieldMod.isChemicalFormula && shieldMod.isChemicalFormula(acr)) continue;
+          if (!firstSeenAcronyms.has(acr)) {
+            firstSeenAcronyms.set(acr, { blockId: sb.id, start: am.index, end: am.index + acr.length, orig: acr, count: 1 });
+          } else {
+            firstSeenAcronyms.get(acr).count++;
+          }
+        }
+      }
+      for (const [acr, info] of firstSeenAcronyms.entries()) {
+        if (!definedAcronyms.has(acr)) {
+          addIssue(info.blockId, info.start, info.end, acr, null, "consistency", "undefined_acronym",
+            `Undefined acronym '${acr}'`,
+            `The acronym '${acr}' is used without an earlier definition (e.g., "Full Term (${acr})"). Define it at first mention for clarity.`,
+            { safeAutoFix: false, consistencyKey: "acronyms" }
+          );
+        }
       }
     }
 
@@ -851,6 +976,7 @@
       score,
       issues,
       counts: { total: issues.length, ...catCounts },
+      consistencyGroups,
       effectiveVariant,
       tones,
       metrics: {

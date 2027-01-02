@@ -145,13 +145,18 @@
     activeCategory: "all",
     activeIssueId: null,
     dismissedKeys: new Set(),
+    highlightedWord: null,
+    localAnalysis: null,
+    ltIssues: [],
+    ltStatus: { state: "idle", message: "Ready" },
     analysis: {
       score: 100,
       issues: [],
       counts: { total: 0, correctness: 0, clarity: 0, engagement: 0, delivery: 0, consistency: 0 },
+      consistencyGroups: [],
       effectiveVariant: "us",
       tones: ["Formal"],
-      metrics: { words: 0, chars: 0, sentences: 0, paragraphs: 0, readingTimeSec: 0, speakingTimeSec: 0, avgSentLen: 0, fleschEase: 70, fkGrade: 8, passivePct: 0, topWords: [] },
+      metrics: { words: 0, chars: 0, sentences: 0, paragraphs: 0, readingTimeSec: 0, speakingTimeSec: 0, avgSentLen: 0, fleschEase: 70, fkGrade: 8, passivePct: 0, sentLengths: [], topWords: [] },
       shieldedSpanCount: 0
     },
     lastEngineLabel: "Offline Web Worker",
@@ -167,7 +172,7 @@
     // Web Worker handle
     worker: null,
     workerReqId: 0,
-    pendingTimers: { analyze: null, overlay: null, autosave: null },
+    pendingTimers: { analyze: null, overlay: null, autosave: null, lt: null },
     savedRange: null,
     editingMathNode: null,
     activeSymbolTab: "greek",
@@ -203,7 +208,7 @@
       if (this.worker) return;
       if (typeof Worker !== "function") return;
       try {
-        const w = new Worker("englishProofreadWorker.js?v=448");
+        const w = new Worker("englishProofreadWorker.js?v=449");
         w.onmessage = (ev) => {
           const msg = ev.data || {};
           if (msg.id !== this.workerReqId) return; // drop stale response
@@ -290,6 +295,10 @@
             <button type="button" class="ews-btn ews-btn-soft" id="ews-btn-goals" title="Configure audience, domain, formality & English dialect">
               🎯 Goals: <span id="ews-goals-summary">Academic · US</span>
             </button>
+
+            <button type="button" class="ews-btn" id="ews-btn-insights" title="Readability dashboard, sentence-length histogram, overused words & editorial report export">📊 Insights</button>
+            <button type="button" class="ews-btn" id="ews-btn-ai" title="AI Deep Rewrite & Academic Polish (BYOK Gemini / OpenAI / Ollama or instant local polish)">✨ Rewrite</button>
+            <button type="button" class="ews-btn" id="ews-btn-engine" title="Live LanguageTool API settings & custom endpoint">⚙️ Engine</button>
 
             <div class="ews-menu-wrap">
               <button type="button" class="ews-btn ews-btn-primary" id="ews-btn-export" aria-haspopup="true">💾 Export ▾</button>
@@ -438,11 +447,12 @@
                 <span id="ews-stat-read">0s read</span>
                 <span>·</span>
                 <span id="ews-stat-shield" class="ews-shield-badge">🛡️ 0 scientific tokens shielded</span>
+                <span id="ews-stat-wordhl" style="display:none"></span>
               </div>
               <div class="ews-status-group">
                 <span id="ews-stat-saved">Autosave ready</span>
                 <span>·</span>
-                <span id="ews-stat-engine">⚡ Offline Web Worker</span>
+                <span id="ews-stat-engine" class="ews-engine-pill" title="Click to configure Live LanguageTool API & Offline Engine">⚡ Offline Web Worker</span>
               </div>
             </div>
           </div>
@@ -465,7 +475,7 @@
                   <div class="ews-tone-row" id="ews-tone-row"></div>
                 </div>
               </div>
-              <div class="ews-mini-metrics">
+              <div class="ews-mini-metrics" id="ews-mini-metrics" title="Click to open full Readability & Document Metrics Dashboard">
                 <div class="ews-mini-metric"><strong id="ews-m-flesch">—</strong><span>Flesch Ease</span></div>
                 <div class="ews-mini-metric"><strong id="ews-m-grade">—</strong><span>Grade Level</span></div>
                 <div class="ews-mini-metric"><strong id="ews-m-passive">—</strong><span>Passive Voice</span></div>
@@ -481,6 +491,9 @@
               <button type="button" class="ews-btn ews-btn-sm" id="ews-btn-dict" title="Manage Personal & STEM Terminology Dictionary">📖 Dictionary</button>
             </div>
 
+            <!-- Document-Wide Consistency Unifier Strip (shown when consistency drifts exist) -->
+            <div class="ews-unify-strip" id="ews-unify-strip" style="display:none"></div>
+
             <!-- Scroll-Synced Suggestion Cards -->
             <div class="ews-feed" id="ews-feed"></div>
           </aside>
@@ -488,6 +501,9 @@
 
         <!-- Floating Inline Suggestion Popover -->
         <div class="ews-popover" id="ews-popover" role="dialog" aria-label="Suggestion details"></div>
+
+        <!-- Floating Double-Click Contextual Synonym Popover -->
+        <div class="ews-popover ews-syn-popover" id="ews-synonym-popover" role="dialog" aria-label="Contextual synonyms"></div>
 
         <!-- Floating Symbol Palette Popover -->
         <div class="ews-symbol-popover" id="ews-symbol-popover" role="dialog" aria-label="Scientific & special symbols"></div>
@@ -529,17 +545,24 @@
         if (sym && sym.classList.contains("open") && !e.target.closest("#ews-symbol-popover") && !e.target.closest("#ews-tb-symbols")) {
           sym.classList.remove("open");
         }
+        // Close synonym popover
+        const syn = document.getElementById("ews-synonym-popover");
+        if (syn && syn.classList.contains("open") && !e.target.closest("#ews-synonym-popover")) {
+          syn.classList.remove("open");
+        }
       });
 
       window.addEventListener("resize", () => {
         if (this.mode === "direct") this.scheduleOverlayRender();
         this.closePopover();
+        this.closeSynonymPopover();
       });
 
       document.addEventListener("keydown", (e) => {
         if (!this.root || !this.root.offsetParent) return;
         if (e.key === "Escape") {
           this.closePopover();
+          this.closeSynonymPopover();
           this.closeModal();
           const sym = document.getElementById("ews-symbol-popover");
           if (sym) sym.classList.remove("open");
@@ -596,8 +619,13 @@
         });
       });
 
-      // Goals, Snapshots, Dictionary, Fullscreen
+      // Goals, Insights, AI Rewrite, Engine Settings, Snapshots, Dictionary, Fullscreen
       $("ews-btn-goals").addEventListener("click", () => this.openGoalsModal());
+      $("ews-btn-insights").addEventListener("click", () => this.openInsightsModal());
+      $("ews-mini-metrics").addEventListener("click", () => this.openInsightsModal());
+      $("ews-btn-ai").addEventListener("click", () => this.openAiRewriteModal());
+      $("ews-btn-engine").addEventListener("click", () => this.openEngineSettingsModal());
+      $("ews-stat-engine").addEventListener("click", () => this.openEngineSettingsModal());
       $("ews-btn-snapshots").addEventListener("click", () => this.openSnapshotsModal());
       $("ews-btn-dict").addEventListener("click", () => this.openDictionaryModal());
       $("ews-btn-accept-safe").addEventListener("click", () => this.acceptAllSafe());
@@ -719,9 +747,20 @@
         }
       });
 
+      // Double-click Contextual Synonym Suggester in Mode A & Mode B
+      editor.addEventListener("dblclick", (e) => {
+        if (e.target.closest(".ews-math-node")) return;
+        this.handleDirectDoubleClickSynonym(e);
+      });
+      $("ews-docx-canvas").addEventListener("dblclick", (e) => {
+        if (e.target.closest(".ews-omml-pill, .ews-field-pill, .ews-fig-box, .ews-docx-edit-box, .ews-docx-para-tools")) return;
+        this.handleDocxDoubleClickSynonym(e);
+      });
+
       // Sync Mode A underline overlay on scroll / layout resize
       scrollBox.addEventListener("scroll", () => {
         this.closePopover();
+        this.closeSynonymPopover();
       });
 
       if (typeof ResizeObserver === "function") {
@@ -1089,13 +1128,33 @@
       return `${issue.blockId}|${issue.ruleId}|${issue.original ?? issue.orig ?? ""}`;
     },
 
-    onAnalysisComplete(result) {
+    onAnalysisComplete(result, opts) {
+      const fromLiveMerge = Boolean(opts && opts.fromLiveMerge);
+      if (!fromLiveMerge) {
+        this.localAnalysis = result;
+        // Clear stale LT issues on fresh local pass before re-checking
+        this.ltIssues = [];
+      }
+
+      const rawIssues = fromLiveMerge ? (result.issues || []) : (result.issues || []);
       // Filter user-dismissed issues cleanly
-      const filtered = (result.issues || []).filter(it => !this.dismissedKeys.has(this.issueDismissKey(it)));
+      const filtered = rawIssues.filter(it => !this.dismissedKeys.has(this.issueDismissKey(it)));
       const counts = { total: filtered.length, correctness: 0, clarity: 0, engagement: 0, delivery: 0, consistency: 0 };
       filtered.forEach(it => { if (counts[it.category] != null) counts[it.category]++; });
 
-      this.analysis = { ...result, issues: filtered, counts };
+      // Recalculate score cleanly whenever Layer 1 + Layer 2 are merged
+      const totalWords = (result.metrics && result.metrics.words) || 0;
+      const normFactor = Math.max(1, totalWords / 100);
+      const penalty = (
+        counts.correctness * 5.2 +
+        counts.clarity * 2.6 +
+        counts.delivery * 2.4 +
+        counts.consistency * 2.8 +
+        counts.engagement * 1.8
+      ) / Math.pow(normFactor, 0.72);
+      const score = totalWords === 0 ? 100 : Math.max(18, Math.min(100, Math.round(100 - penalty)));
+
+      this.analysis = { ...result, score, issues: filtered, counts };
       this.renderAssistantPanel();
       this.renderStatusBar();
 
@@ -1105,6 +1164,53 @@
       } else {
         this.scheduleOverlayRender();
       }
+
+      // Trigger debounced Layer 2 Live LanguageTool check after Layer 1 completes
+      if (!fromLiveMerge && global.LANGUAGETOOL_CLIENT) {
+        this.scheduleLiveLanguageTool();
+      }
+    },
+
+    scheduleLiveLanguageTool() {
+      clearTimeout(this.pendingTimers.lt);
+      if (!global.LANGUAGETOOL_CLIENT) return;
+      const ltCfg = global.LANGUAGETOOL_CLIENT.loadSettings();
+      if (!ltCfg.enabled) {
+        this.ltStatus = { state: "disabled", message: "Offline Web Worker only" };
+        this.renderStatusBar();
+        return;
+      }
+      this.pendingTimers.lt = setTimeout(() => {
+        this.runLiveLanguageToolNow();
+      }, 750);
+    },
+
+    async runLiveLanguageToolNow(opts) {
+      if (!global.LANGUAGETOOL_CLIENT || !this.localAnalysis) return null;
+      const blocks = this.getAnalysisBlocks();
+      const personalDict = global.ENGLISH_TOKEN_SHIELD
+        ? global.ENGLISH_TOKEN_SHIELD.loadPersonalDictionary()
+        : [];
+      const res = await global.LANGUAGETOOL_CLIENT.checkBlocks(blocks, this.goals, {
+        personalDict,
+        ...(opts || {})
+      });
+      if (!res || res.aborted) return res;
+      this.ltStatus = res.status || { state: res.ok ? "live" : "offline", message: "" };
+      if (res.ok) {
+        this.ltIssues = res.issues || [];
+        const mergedIssues = global.LANGUAGETOOL_CLIENT.mergeLayerIssues(
+          this.localAnalysis.issues || [],
+          this.ltIssues,
+          blocks.map(b => b.id)
+        );
+        this.onAnalysisComplete({ ...this.localAnalysis, issues: mergedIssues }, { fromLiveMerge: true });
+      } else {
+        // Graceful offline fallback: keep Layer 1 local issues 100% intact with zero UI error
+        this.ltIssues = [];
+        this.renderStatusBar();
+      }
+      return res;
     },
 
     // ------------------------------------------------------------------------
@@ -1168,6 +1274,45 @@
             frag.appendChild(box);
           }
         } catch (_) {}
+      }
+
+      // Highlight every occurrence of an overused content word selected from Insights
+      if (this.highlightedWord) {
+        const rx = new RegExp(`\\b${this.highlightedWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+        for (const [, bInfo] of this.directBlockMap.entries()) {
+          if (!bInfo || !bInfo.textNodes.length) continue;
+          let m;
+          rx.lastIndex = 0;
+          while ((m = rx.exec(bInfo.text)) !== null) {
+            const hStart = m.index, hEnd = m.index + m[0].length;
+            let sNode = null, sOff = 0, eNode = null, eOff = 0;
+            for (const tn of bInfo.textNodes) {
+              if (!sNode && hStart >= tn.start && hStart <= tn.end) {
+                sNode = tn.node; sOff = Math.min(tn.node.nodeValue.length, hStart - tn.start);
+              }
+              if (hEnd >= tn.start && hEnd <= tn.end) {
+                eNode = tn.node; eOff = Math.min(tn.node.nodeValue.length, hEnd - tn.start);
+                break;
+              }
+            }
+            if (!sNode || !eNode) continue;
+            try {
+              const rng = document.createRange();
+              rng.setStart(sNode, sOff);
+              rng.setEnd(eNode, eOff);
+              for (const r of Array.from(rng.getClientRects())) {
+                if (r.width < 1 || r.height < 1) continue;
+                const hl = document.createElement("div");
+                hl.className = "ews-ov-word-hl";
+                hl.style.left = `${(r.left - frameRect.left).toFixed(1)}px`;
+                hl.style.top = `${(r.top - frameRect.top).toFixed(1)}px`;
+                hl.style.width = `${r.width.toFixed(1)}px`;
+                hl.style.height = `${r.height.toFixed(1)}px`;
+                frag.appendChild(hl);
+              }
+            } catch (_) {}
+          }
+        }
       }
 
       overlay.appendChild(frag);
@@ -1237,6 +1382,10 @@
         const seg = (block.segments || []).find(sg => sg.type === "text" && s >= sg.start && e <= sg.end);
         const iss = blockIssues.find(it => s >= it.start && e <= it.end);
         let chunkHtml = slice === "\n" ? "<br>" : this.renderStyledTextSlice(slice, seg ? seg.style : null);
+        if (this.highlightedWord && slice.trim()) {
+          const rx = new RegExp(`(\\b${this.highlightedWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b)`, "gi");
+          chunkHtml = chunkHtml.replace(rx, `<span class="ews-word-hl">$1</span>`);
+        }
 
         if (iss) {
           const activeCls = this.activeIssueId === iss.id ? " is-active" : "";
@@ -1693,6 +1842,38 @@
         safeBtn.disabled = safeCount === 0;
       }
 
+      // Document-Wide Consistency Unifier Strip (1-Click Unify All to Majority Form)
+      const unifyEl = document.getElementById("ews-unify-strip");
+      if (unifyEl) {
+        const groups = (this.analysis.consistencyGroups || []).filter(g => {
+          return g.canUnifyAll && (this.analysis.issues || []).some(it => it.consistencyKey === g.key && it.replacement != null);
+        });
+        if (!groups.length) {
+          unifyEl.style.display = "none";
+          unifyEl.innerHTML = "";
+        } else {
+          unifyEl.style.display = "flex";
+          unifyEl.innerHTML = `
+            <div class="ews-unify-head">
+              <span>🧭 Consistency Drifts (${groups.length})</span>
+              <button type="button" class="ews-btn ews-btn-sm ews-btn-primary" id="ews-btn-unify-all">⚡ Unify All to Majority</button>
+            </div>
+            <div class="ews-unify-list">
+              ${groups.map(g => `
+                <div class="ews-unify-item">
+                  <span><strong>${escHtml(g.label)}:</strong> keep <em>${escHtml(g.majorityForm)}</em></span>
+                  <button type="button" class="ews-btn ews-btn-sm" data-unify-key="${escHtml(g.key)}">Unify (${g.minorityCount})</button>
+                </div>
+              `).join("")}
+            </div>
+          `;
+          document.getElementById("ews-btn-unify-all").addEventListener("click", () => this.unifyAllConsistency());
+          unifyEl.querySelectorAll("[data-unify-key]").forEach(btn => {
+            btn.addEventListener("click", () => this.unifyConsistencyGroup(btn.getAttribute("data-unify-key")));
+          });
+        }
+      }
+
       // Suggestion Feed
       const feed = document.getElementById("ews-feed");
       if (!feed) return;
@@ -1716,7 +1897,10 @@
         return `<article class="ews-card cat-${it.category}${this.activeIssueId === it.id ? " is-active" : ""}" data-card-id="${it.id}">
           <div class="ews-card-head">
             <span class="ews-card-cat ${it.category}"><span class="ews-cat-dot ${it.category}"></span>${meta.label}</span>
-            ${it.safeAutoFix ? `<span style="font-size:0.69rem;color:#0f766e;font-weight:600">Safe fix</span>` : ""}
+            <span style="display:inline-flex;align-items:center;gap:5px">
+              ${it.source === "languagetool" ? `<span class="ews-src-pill">LT Live</span>` : ""}
+              ${it.safeAutoFix ? `<span style="font-size:0.69rem;color:#0f766e;font-weight:600">Safe fix</span>` : ""}
+            </span>
           </div>
           <div class="ews-card-title">${escHtml(it.title)}</div>
           ${diffHtml}
@@ -1753,11 +1937,35 @@
       const sr = document.getElementById("ews-stat-read");
       const sh = document.getElementById("ews-stat-shield");
       const se = document.getElementById("ews-stat-engine");
+      const wh = document.getElementById("ews-stat-wordhl");
       if (sw) sw.textContent = `${m.words || 0} word${m.words === 1 ? "" : "s"}`;
       if (sc) sc.textContent = `${m.chars || 0} chars`;
       if (sr) sr.textContent = `${formatDuration(m.readingTimeSec || 0)} read`;
       if (sh) sh.textContent = `🛡️ ${this.analysis.shieldedSpanCount || 0} scientific tokens shielded`;
-      if (se) se.textContent = `⚡ ${this.lastEngineLabel} · ${this.lastElapsedMs} ms`;
+      if (wh) {
+        if (this.highlightedWord) {
+          wh.style.display = "inline-flex";
+          wh.innerHTML = `<span class="ews-hl-active-pill">🔍 "${escHtml(this.highlightedWord)}" <button type="button" id="ews-clear-wordhl" title="Clear word highlight">✕</button></span>`;
+          const clr = document.getElementById("ews-clear-wordhl");
+          if (clr) clr.addEventListener("click", () => this.setHighlightedWord(null));
+        } else {
+          wh.style.display = "none";
+          wh.innerHTML = "";
+        }
+      }
+      if (se) {
+        const st = this.ltStatus && this.ltStatus.state;
+        if (st === "live") {
+          se.textContent = `🌐 Live LanguageTool + Local · ${this.ltStatus.lastLatencyMs || this.lastElapsedMs} ms`;
+          se.classList.add("is-live");
+        } else if (st === "offline" || st === "rate-limited") {
+          se.textContent = `⚡ Offline Fallback · ${this.lastEngineLabel} · ${this.lastElapsedMs} ms`;
+          se.classList.remove("is-live");
+        } else {
+          se.textContent = `⚡ ${this.lastEngineLabel} · ${this.lastElapsedMs} ms`;
+          se.classList.remove("is-live");
+        }
+      }
     },
 
     selectIssue(issueId, anchorRect) {
@@ -1809,14 +2017,18 @@
       const meta = CATEGORY_META[issue.category] || { label: issue.category };
       const origTxt = issue.original ?? issue.orig ?? "";
       const whyTxt = issue.explanation ?? issue.message ?? "";
+      const extraAlts = Array.isArray(issue.alternatives) ? issue.alternatives.slice(1, 4) : [];
       pop.innerHTML = `
         <div class="ews-card-head">
-          <span class="ews-card-cat ${issue.category}"><span class="ews-cat-dot ${issue.category}"></span>${meta.label}</span>
+          <span class="ews-card-cat ${issue.category}"><span class="ews-cat-dot ${issue.category}"></span>${meta.label}${issue.source === "languagetool" ? ` <span class="ews-src-pill">LT Live</span>` : ""}</span>
           <button type="button" class="ews-btn ews-btn-sm" id="ews-pop-close" style="padding:2px 7px">✕</button>
         </div>
         <div class="ews-card-title">${escHtml(issue.title)}</div>
         ${issue.replacement != null
           ? `<div class="ews-diff-box"><span class="ews-diff-old">${escHtml(origTxt)}</span><span>→</span><span class="ews-diff-new">${escHtml(issue.replacement)}</span></div>`
+          : ""}
+        ${extraAlts.length
+          ? `<div class="ews-pill-group" style="gap:4px">${extraAlts.map((a, idx) => `<button type="button" class="ews-btn ews-btn-sm" data-pop-alt="${idx}">${escHtml(a)}</button>`).join("")}</div>`
           : ""}
         <p class="ews-card-why"><strong>Why?</strong> ${escHtml(whyTxt)}</p>
         <div class="ews-card-btns">
@@ -1840,6 +2052,15 @@
       document.getElementById("ews-pop-close").addEventListener("click", () => this.closePopover());
       const acc = document.getElementById("ews-pop-accept");
       if (acc) acc.addEventListener("click", () => this.acceptIssue(issue.id));
+      pop.querySelectorAll("[data-pop-alt]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const altRep = extraAlts[parseInt(btn.getAttribute("data-pop-alt"), 10)];
+          if (altRep != null) {
+            issue.replacement = altRep;
+            this.acceptIssue(issue.id);
+          }
+        });
+      });
       document.getElementById("ews-pop-dismiss").addEventListener("click", () => this.dismissIssue(issue.id));
       const dBtn = document.getElementById("ews-pop-dict");
       if (dBtn) dBtn.addEventListener("click", () => this.addWordToDictionary(issue.wordForDict));
@@ -2520,6 +2741,561 @@
       const btn = document.getElementById("ews-btn-fullscreen");
       if (btn) btn.textContent = isFs ? "✕ Exit Fullscreen" : "⛶ Fullscreen";
       this.scheduleOverlayRender();
+    },
+
+    // ------------------------------------------------------------------------
+    // Phase 2: Consistency Unifier (1-Click Unify All to Majority Form)
+    // ------------------------------------------------------------------------
+    unifyConsistencyGroup(consistencyKey) {
+      const targets = (this.analysis.issues || []).filter(it =>
+        it.consistencyKey === consistencyKey && it.replacement != null
+      );
+      if (!targets.length) return 0;
+      this.pushUndoState();
+      this.closePopover();
+      const byBlock = new Map();
+      targets.forEach(it => {
+        if (!byBlock.has(it.blockId)) byBlock.set(it.blockId, []);
+        byBlock.get(it.blockId).push(it);
+      });
+      let count = 0;
+      for (const [bid, list] of byBlock.entries()) {
+        list.sort((a, b) => b.start - a.start);
+        let minStart = Infinity;
+        for (const it of list) {
+          if (it.end > minStart) continue;
+          const ok = this.mode === "docx"
+            ? this.patchDocxBlockRange(bid, it.start, it.end, it.replacement)
+            : this.patchDirectRange(bid, it.start, it.end, it.replacement);
+          if (ok) { minStart = it.start; count++; }
+        }
+      }
+      this.runAnalysisSyncOrWorker();
+      this.scheduleAutosave();
+      this.showToast(`Unified ${count} inconsistent occurrence${count === 1 ? "" : "s"} to majority form`);
+      return count;
+    },
+
+    unifyAllConsistency() {
+      const targets = (this.analysis.issues || []).filter(it =>
+        it.category === "consistency" && it.replacement != null
+      );
+      if (!targets.length) return 0;
+      this.pushUndoState();
+      this.closePopover();
+      const byBlock = new Map();
+      targets.forEach(it => {
+        if (!byBlock.has(it.blockId)) byBlock.set(it.blockId, []);
+        byBlock.get(it.blockId).push(it);
+      });
+      let count = 0;
+      for (const [bid, list] of byBlock.entries()) {
+        list.sort((a, b) => b.start - a.start);
+        let minStart = Infinity;
+        for (const it of list) {
+          if (it.end > minStart) continue;
+          const ok = this.mode === "docx"
+            ? this.patchDocxBlockRange(bid, it.start, it.end, it.replacement)
+            : this.patchDirectRange(bid, it.start, it.end, it.replacement);
+          if (ok) { minStart = it.start; count++; }
+        }
+      }
+      this.runAnalysisSyncOrWorker();
+      this.scheduleAutosave();
+      this.showToast(`Unified all ${count} document-wide consistency variant${count === 1 ? "" : "s"}`);
+      return count;
+    },
+
+    // ------------------------------------------------------------------------
+    // Phase 2: Double-Click Contextual Synonym Suggester
+    // ------------------------------------------------------------------------
+    closeSynonymPopover() {
+      const p = document.getElementById("ews-synonym-popover");
+      if (p) p.classList.remove("open");
+    },
+
+    async handleDirectDoubleClickSynonym() {
+      if (!global.ENGLISH_PHASE2_TOOLS) return;
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      const range = sel.getRangeAt(0).cloneRange();
+      const raw = sel.toString().trim();
+      if (!raw || raw.length < 2 || /\s/.test(raw) || !/^[A-Za-z][A-Za-z\-']*$/.test(raw)) return;
+      if (global.ENGLISH_TOKEN_SHIELD && global.ENGLISH_TOKEN_SHIELD.isChemicalFormula(raw)) return;
+
+      const rect = range.getBoundingClientRect();
+      const syns = await global.ENGLISH_PHASE2_TOOLS.lookupSynonyms(raw, { domain: this.goals.domain });
+      this.showSynonymPopover(raw, syns, rect, (chosen) => {
+        this.pushUndoState();
+        const leadingSpace = sel.toString().match(/^\s*/)[0] || "";
+        const trailingSpace = sel.toString().match(/\s*$/)[0] || "";
+        try {
+          const s = window.getSelection();
+          s.removeAllRanges();
+          s.addRange(range);
+          document.execCommand("insertText", false, leadingSpace + chosen + trailingSpace);
+        } catch (_) {
+          range.deleteContents();
+          range.insertNode(document.createTextNode(chosen));
+        }
+        this.closeSynonymPopover();
+        this.runAnalysisSyncOrWorker();
+        this.scheduleAutosave();
+        this.showToast(`Replaced "${raw}" → "${chosen}"`);
+      });
+    },
+
+    async handleDocxDoubleClickSynonym(ev) {
+      if (!global.ENGLISH_PHASE2_TOOLS || !this.docxSession) return;
+      const paraEl = ev.target.closest(".ews-docx-para");
+      if (!paraEl) return;
+      const blockId = paraEl.getAttribute("data-block-id");
+      const blk = this.docxSession.blocks.find(b => b.id === blockId);
+      if (!blk) return;
+
+      const sel = window.getSelection();
+      const raw = (sel ? sel.toString() : "").trim();
+      if (!raw || raw.length < 2 || /\s/.test(raw) || !/^[A-Za-z][A-Za-z\-']*$/.test(raw)) return;
+      if (global.ENGLISH_TOKEN_SHIELD && global.ENGLISH_TOKEN_SHIELD.isChemicalFormula(raw)) return;
+
+      const rx = new RegExp(`\\b${raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
+      const m = rx.exec(blk.text);
+      if (!m) return;
+
+      const rect = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : paraEl.getBoundingClientRect();
+      const syns = await global.ENGLISH_PHASE2_TOOLS.lookupSynonyms(raw, { domain: this.goals.domain });
+      this.showSynonymPopover(raw, syns, rect, (chosen) => {
+        this.pushUndoState();
+        this.patchDocxBlockRange(blockId, m.index, m.index + m[0].length, chosen);
+        this.closeSynonymPopover();
+        this.runAnalysisSyncOrWorker();
+        this.showToast(`Replaced "${raw}" → "${chosen}" (lossless .docx updated)`);
+      });
+    },
+
+    showSynonymPopover(word, synonyms, anchorRect, onPick) {
+      const pop = document.getElementById("ews-synonym-popover");
+      if (!pop) return;
+      pop.innerHTML = `
+        <div class="ews-card-head">
+          <strong style="font-size:0.84rem">💡 Synonyms for “${escHtml(word)}”</strong>
+          <button type="button" class="ews-btn ews-btn-sm" id="ews-syn-close" style="padding:2px 7px">✕</button>
+        </div>
+        ${synonyms.length
+          ? `<div class="ews-syn-grid">
+              ${synonyms.map((s, idx) => `
+                <button type="button" class="ews-syn-pill" data-syn-idx="${idx}">
+                  <strong>${escHtml(s.word)}</strong>
+                  <span>${escHtml(s.tag)}</span>
+                </button>
+              `).join("")}
+            </div>`
+          : `<p class="ews-card-why">No closer synonyms found for “${escHtml(word)}”.</p>`}
+      `;
+      pop.classList.add("open");
+      const pw = pop.offsetWidth || 320;
+      const ph = pop.offsetHeight || 160;
+      const left = Math.max(12, Math.min(window.innerWidth - pw - 12, (anchorRect ? anchorRect.left : 90)));
+      const below = (anchorRect ? anchorRect.bottom + 8 : 140);
+      const top = (below + ph > window.innerHeight - 12 && anchorRect) ? Math.max(12, anchorRect.top - ph - 8) : below;
+      pop.style.left = `${left}px`;
+      pop.style.top = `${top}px`;
+
+      document.getElementById("ews-syn-close").addEventListener("click", () => this.closeSynonymPopover());
+      pop.querySelectorAll("[data-syn-idx]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const item = synonyms[parseInt(btn.getAttribute("data-syn-idx"), 10)];
+          if (item && onPick) onPick(item.word);
+        });
+      });
+    },
+
+    // ------------------------------------------------------------------------
+    // Phase 2: Overused Word Highlighting + Full Readability & Metrics Modal
+    // ------------------------------------------------------------------------
+    setHighlightedWord(word) {
+      this.highlightedWord = word ? String(word).toLowerCase() : null;
+      this.renderStatusBar();
+      if (this.mode === "docx") this.renderDocxCanvas();
+      else this.renderDirectOverlay();
+    },
+
+    openInsightsModal() {
+      const p2 = global.ENGLISH_PHASE2_TOOLS;
+      if (!p2) return;
+      const a = this.analysis || {};
+      const m = a.metrics || {};
+      const counts = a.counts || {};
+      const band = p2.getFleschBand(m.fleschEase || 0);
+      const histSvg = p2.buildSentenceHistogramSvg(m.sentLengths || []);
+      const topWords = m.topWords || [];
+      const maxFreq = Math.max(1, ...topWords.map(w => w.count));
+
+      const modal = document.getElementById("ews-modal");
+      modal.innerHTML = `
+        <div class="ews-modal-head">
+          <h3>📊 Readability, Document Metrics & Editorial Report</h3>
+          <button type="button" class="ews-btn ews-btn-sm" id="ews-m-close">✕</button>
+        </div>
+        <div class="ews-modal-body">
+          <div class="ews-insights-kpis">
+            <div class="ews-kpi-box"><strong>${a.score ?? 100}</strong><span>Overall Score</span></div>
+            <div class="ews-kpi-box"><strong>${m.words ?? 0}</strong><span>Words</span></div>
+            <div class="ews-kpi-box"><strong>${m.sentences ?? 0}</strong><span>Sentences</span></div>
+            <div class="ews-kpi-box"><strong>${m.paragraphs ?? 0}</strong><span>Paragraphs</span></div>
+            <div class="ews-kpi-box"><strong>${p2.formatSec(m.readingTimeSec)}</strong><span>Reading Time</span></div>
+            <div class="ews-kpi-box"><strong>${p2.formatSec(m.speakingTimeSec)}</strong><span>Speaking Time</span></div>
+            <div class="ews-kpi-box"><strong style="color:${band.color}">${m.fleschEase ?? 0}</strong><span>Flesch Ease (${escHtml(band.label)})</span></div>
+            <div class="ews-kpi-box"><strong>Grade ${m.fkGrade ?? 0}</strong><span>Avg ${m.avgSentLen ?? 0} w/sent · ${m.passivePct ?? 0}% passive</span></div>
+          </div>
+
+          <div class="ews-insights-grid2">
+            <div class="ews-insights-card">
+              <span class="ews-field-label">Sentence-Length Distribution</span>
+              ${histSvg}
+              <div style="font-size:0.74rem;color:#5e5449;margin-top:4px">Green/teal (1–20 words) = crisp rhythm · Red (41+ words) = candidate for splitting.</div>
+            </div>
+
+            <div class="ews-insights-card">
+              <span class="ews-field-label">Top 10 Overused Content Words (click to highlight in text)</span>
+              <div class="ews-topwords-list">
+                ${topWords.length
+                  ? topWords.map(w => `
+                    <button type="button" class="ews-word-bar-btn${this.highlightedWord === w.word ? " active" : ""}" data-hl-word="${escHtml(w.word)}">
+                      <span class="ews-wb-label">${escHtml(w.word)}</span>
+                      <span class="ews-wb-track"><span class="ews-wb-fill" style="width:${Math.round((w.count / maxFreq) * 100)}%"></span></span>
+                      <span class="ews-wb-count">${w.count}×</span>
+                    </button>
+                  `).join("")
+                  : `<div class="ews-card-why">Write more text to compute content word frequencies.</div>`}
+              </div>
+            </div>
+          </div>
+
+          <div class="ews-insights-card">
+            <span class="ews-field-label">Editorial Breakdown (${counts.total || 0} active suggestions · ${a.shieldedSpanCount || 0} scientific tokens shielded)</span>
+            <div class="ews-pill-group">
+              <span class="ews-tone-pill">🔴 Correctness: ${counts.correctness || 0}</span>
+              <span class="ews-tone-pill">🔵 Clarity: ${counts.clarity || 0}</span>
+              <span class="ews-tone-pill">🟢 Engagement: ${counts.engagement || 0}</span>
+              <span class="ews-tone-pill">🟣 Delivery: ${counts.delivery || 0}</span>
+              <span class="ews-tone-pill">🟠 Consistency: ${counts.consistency || 0}</span>
+            </div>
+          </div>
+        </div>
+        <div class="ews-modal-foot" style="justify-content:space-between;flex-wrap:wrap">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="ews-btn ews-btn-sm ews-btn-teal" id="ews-rep-html">🌐 Export HTML Report</button>
+            <button type="button" class="ews-btn ews-btn-sm ews-btn-primary" id="ews-rep-pdf">🖨️ Print / PDF Report</button>
+            <button type="button" class="ews-btn ews-btn-sm" id="ews-rep-csv">📊 Export Issues (.csv)</button>
+          </div>
+          <button type="button" class="ews-btn ews-btn-sm" id="ews-m-done">Close</button>
+        </div>
+      `;
+
+      modal.querySelectorAll("[data-hl-word]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const w = btn.getAttribute("data-hl-word");
+          this.setHighlightedWord(this.highlightedWord === w ? null : w);
+          this.closeModal();
+          this.showToast(this.highlightedWord ? `Highlighted all occurrences of "${w}"` : "Cleared word highlight");
+        });
+      });
+      document.getElementById("ews-rep-html").addEventListener("click", () => {
+        p2.exportEditorialReportHtml(this.getState());
+        this.showToast("Exported standalone HTML Editorial Review Report");
+      });
+      document.getElementById("ews-rep-pdf").addEventListener("click", () => {
+        p2.printEditorialReportPdf(this.getState());
+      });
+      document.getElementById("ews-rep-csv").addEventListener("click", () => {
+        p2.exportEditorialReportCsv(this.getState());
+        this.showToast("Exported Editorial Issues CSV");
+      });
+      document.getElementById("ews-m-close").addEventListener("click", () => this.closeModal());
+      document.getElementById("ews-m-done").addEventListener("click", () => this.closeModal());
+      this.openModal();
+    },
+
+    // ------------------------------------------------------------------------
+    // Phase 2: Optional BYOK AI Deep Rewrite & Academic Polish Modal
+    // ------------------------------------------------------------------------
+    openAiRewriteModal() {
+      const p2 = global.ENGLISH_PHASE2_TOOLS;
+      if (!p2) return;
+      const aiCfg = p2.loadAiSettings();
+
+      // Default source passage: selected text if any, else first substantive paragraph
+      const selTxt = (window.getSelection() ? window.getSelection().toString() : "").trim();
+      const blocks = this.getAnalysisBlocks().filter(b => !b.isHeading && b.text.trim().length > 20);
+      let targetBlockId = blocks.length ? blocks[0].id : null;
+      let sourceText = selTxt.length >= 12 ? selTxt : (blocks.length ? blocks[0].text : this.getPlainText());
+      let activeMode = this.goals.domain === "academic" ? "academic" : "clarity";
+      let activeTone = "Confident";
+      let lastRewrite = "";
+
+      const renderAiModal = () => {
+        const cfg = p2.loadAiSettings();
+        const modal = document.getElementById("ews-modal");
+        modal.innerHTML = `
+          <div class="ews-modal-head">
+            <h3>✨ AI Deep Rewrite & Academic Polish (Optional BYOK)</h3>
+            <button type="button" class="ews-btn ews-btn-sm" id="ews-m-close">✕</button>
+          </div>
+          <div class="ews-modal-body">
+            <div class="ews-ai-provider-bar">
+              <div class="ews-ai-provider-grid">
+                <div>
+                  <label class="ews-field-label" for="ews-ai-prov">AI Provider (100% Optional)</label>
+                  <select id="ews-ai-prov" class="ews-input">
+                    <option value="gemini"${cfg.provider === "gemini" ? " selected" : ""}>Google Gemini (BYOK)</option>
+                    <option value="openai"${cfg.provider === "openai" ? " selected" : ""}>OpenAI / Compatible (BYOK)</option>
+                    <option value="ollama"${cfg.provider === "ollama" ? " selected" : ""}>Local Ollama (Private)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="ews-field-label" for="ews-ai-model">Model</label>
+                  <input id="ews-ai-model" class="ews-input" type="text" value="${escHtml(cfg.model)}" placeholder="gemini-2.0-flash / gpt-4o-mini / llama3.2" />
+                </div>
+                <div>
+                  <label class="ews-field-label" for="ews-ai-key">${cfg.provider === "ollama" ? "Ollama Base URL" : "API Key (stored locally)"}</label>
+                  <input id="ews-ai-key" class="ews-input" type="${cfg.provider === "ollama" ? "text" : "password"}"
+                    value="${escHtml(cfg.provider === "ollama" ? cfg.baseUrl : cfg.apiKey)}"
+                    placeholder="${cfg.provider === "ollama" ? "http://localhost:11434" : "Leave blank for Local Polish"}" />
+                </div>
+              </div>
+              <div style="font-size:0.74rem;color:#5e5449;margin-top:5px">🔒 Keys stay strictly in your browser (localStorage). Leave API key blank to use built-in zero-key deterministic Academic/Clarity Polish.</div>
+            </div>
+
+            <div>
+              <span class="ews-field-label">Rewrite Style</span>
+              <div class="ews-pill-group">
+                ${[["clarity","Rewrite for Clarity"],["academic","Make More Academic / Concise"],["tone","Adjust Tone"],["flow","Improve Flow & Rhythm"]].map(([k, lbl]) =>
+                  `<button type="button" class="ews-choice-pill${activeMode === k ? " active" : ""}" data-rw-mode="${k}">${lbl}</button>`
+                ).join("")}
+              </div>
+              ${activeMode === "tone" ? `<div class="ews-pill-group" style="margin-top:7px">
+                ${["Confident","Analytical","Diplomatic","Direct"].map(t =>
+                  `<button type="button" class="ews-choice-pill${activeTone === t ? " active" : ""}" data-rw-tone="${t}">${t}</button>`
+                ).join("")}
+              </div>` : ""}
+            </div>
+
+            <div>
+              <label class="ews-field-label" for="ews-rw-src">Passage to Rewrite</label>
+              <textarea id="ews-rw-src" class="ews-docx-edit-box" style="min-height:90px">${escHtml(sourceText)}</textarea>
+            </div>
+
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button type="button" class="ews-btn ews-btn-primary" id="ews-rw-run">✨ Generate Rewrite</button>
+              <button type="button" class="ews-btn ews-btn-soft" id="ews-rw-local">⚡ Instant Local Polish (No Key)</button>
+              <span id="ews-rw-status" style="font-size:0.78rem;color:#5e5449"></span>
+            </div>
+
+            <div id="ews-rw-result-wrap" style="display:${lastRewrite ? "block" : "none"}">
+              <span class="ews-field-label">Visual Diff Preview</span>
+              <div class="ews-rw-diff-box" id="ews-rw-diff">${lastRewrite ? p2.renderWordDiffHtml(sourceText, lastRewrite) : ""}</div>
+            </div>
+          </div>
+          <div class="ews-modal-foot">
+            <button type="button" class="ews-btn" id="ews-m-cancel">Close</button>
+            <button type="button" class="ews-btn ews-btn-teal" id="ews-rw-apply" ${lastRewrite ? "" : "disabled"}>✓ Apply Rewrite to Document</button>
+          </div>
+        `;
+
+        const syncProviderInputs = () => {
+          const prov = document.getElementById("ews-ai-prov").value;
+          const model = document.getElementById("ews-ai-model").value.trim();
+          const kv = document.getElementById("ews-ai-key").value.trim();
+          const patch = { provider: prov, model };
+          if (prov === "ollama") patch.baseUrl = kv || "http://localhost:11434";
+          else patch.apiKey = kv;
+          p2.saveAiSettings(patch);
+        };
+
+        document.getElementById("ews-ai-prov").addEventListener("change", (e) => {
+          const p = e.target.value;
+          const defModel = p === "gemini" ? "gemini-2.0-flash" : (p === "openai" ? "gpt-4o-mini" : "llama3.2");
+          p2.saveAiSettings({ provider: p, model: defModel });
+          renderAiModal();
+        });
+        document.getElementById("ews-ai-model").addEventListener("change", syncProviderInputs);
+        document.getElementById("ews-ai-key").addEventListener("change", syncProviderInputs);
+        document.getElementById("ews-rw-src").addEventListener("input", (e) => { sourceText = e.target.value; });
+
+        modal.querySelectorAll("[data-rw-mode]").forEach(b => b.addEventListener("click", () => { activeMode = b.getAttribute("data-rw-mode"); renderAiModal(); }));
+        modal.querySelectorAll("[data-rw-tone]").forEach(b => b.addEventListener("click", () => { activeTone = b.getAttribute("data-rw-tone"); renderAiModal(); }));
+
+        const executeRewrite = async (forceLocal) => {
+          syncProviderInputs();
+          sourceText = document.getElementById("ews-rw-src").value;
+          if (!sourceText.trim()) return;
+          const stEl = document.getElementById("ews-rw-status");
+          stEl.textContent = forceLocal ? "Applying local polish..." : "Generating rewrite...";
+          try {
+            const res = await p2.runByokRewrite(sourceText, { mode: activeMode, tone: activeTone, goals: this.goals, localOnly: forceLocal });
+            lastRewrite = res.rewritten;
+            stEl.textContent = res.note ? `✓ ${res.note}` : `✓ Rewritten via ${res.source}`;
+            document.getElementById("ews-rw-result-wrap").style.display = "block";
+            document.getElementById("ews-rw-diff").innerHTML = p2.renderWordDiffHtml(sourceText, lastRewrite);
+            document.getElementById("ews-rw-apply").disabled = false;
+          } catch (err) {
+            stEl.textContent = `⚠️ ${err.message || err} — try Instant Local Polish or check API key/URL.`;
+          }
+        };
+
+        document.getElementById("ews-rw-run").addEventListener("click", () => executeRewrite(false));
+        document.getElementById("ews-rw-local").addEventListener("click", () => executeRewrite(true));
+        document.getElementById("ews-rw-apply").addEventListener("click", () => {
+          if (!lastRewrite) return;
+          // Apply cleanly to target block (works in both Direct & Lossless .docx mode!)
+          if (targetBlockId) {
+            if (this.mode === "docx" && this.docxSession) {
+              const blk = this.docxSession.blocks.find(b => b.id === targetBlockId);
+              if (blk) {
+                const missing = Object.keys(blk.protectedTokens || {}).filter(tok => !lastRewrite.includes(tok));
+                if (missing.length) {
+                  this.showToast(`Protected tokens ${missing.join(", ")} were altered — rewrite aborted to keep Word XML lossless.`);
+                  return;
+                }
+                this.pushUndoState();
+                this.updateDocxBlockText(blk, lastRewrite);
+                this.runAnalysisSyncOrWorker();
+                this.closeModal();
+                this.showToast("Applied rewrite to paragraph (lossless .docx updated)");
+                return;
+              }
+            } else {
+              const bInfo = this.directBlockMap.get(targetBlockId);
+              if (bInfo && bInfo.el && sourceText === bInfo.text) {
+                this.pushUndoState();
+                // Preserve every .ews-math-node chip inside this paragraph cleanly!
+                const mathChips = Array.from(bInfo.el.querySelectorAll(".ews-math-node"));
+                if (mathChips.length) {
+                  const parts = lastRewrite.split(/⟪MATH:\d+⟫/g);
+                  bInfo.el.innerHTML = "";
+                  parts.forEach((txt, idx) => {
+                    if (txt) bInfo.el.appendChild(document.createTextNode(txt));
+                    if (idx < mathChips.length) bInfo.el.appendChild(mathChips[idx]);
+                  });
+                } else {
+                  this.patchDirectRange(targetBlockId, 0, bInfo.text.length, lastRewrite);
+                }
+                this.runAnalysisSyncOrWorker();
+                this.scheduleAutosave();
+                this.closeModal();
+                this.showToast("Applied rewrite to paragraph (equations preserved)");
+                return;
+              }
+            }
+          }
+          // Fallback: copy to clipboard if selection came from a custom snippet
+          if (navigator.clipboard) navigator.clipboard.writeText(lastRewrite).catch(() => {});
+          this.closeModal();
+          this.showToast("Copied rewritten passage to clipboard");
+        });
+
+        document.getElementById("ews-m-close").addEventListener("click", () => this.closeModal());
+        document.getElementById("ews-m-cancel").addEventListener("click", () => this.closeModal());
+      };
+
+      renderAiModal();
+      this.openModal();
+    },
+
+    // ------------------------------------------------------------------------
+    // Phase 2: Engine & Live LanguageTool API Settings Modal
+    // ------------------------------------------------------------------------
+    openEngineSettingsModal() {
+      const lt = global.LANGUAGETOOL_CLIENT;
+      if (!lt) return;
+      const cfg = lt.loadSettings();
+      const st = this.ltStatus || lt.getStatus();
+
+      const modal = document.getElementById("ews-modal");
+      modal.innerHTML = `
+        <div class="ews-modal-head">
+          <h3>⚙️ Hybrid Checking Engine & Live LanguageTool Settings</h3>
+          <button type="button" class="ews-btn ews-btn-sm" id="ews-m-close">✕</button>
+        </div>
+        <div class="ews-modal-body">
+          <div style="padding:10px 12px;border-radius:10px;background:#e6f4f1;color:#115e59;font-size:0.82rem;line-height:1.45">
+            <strong>Status:</strong> ${escHtml(st.message || "Ready")}<br>
+            <span>Layer 1 (Offline Web Worker) always runs instantaneously. Layer 2 (Live LanguageTool API) masks all equations, chemical formulas, units & citations with safe placeholders before sending, and falls back smoothly if offline.</span>
+          </div>
+
+          <label style="display:flex;align-items:center;gap:9px;font-size:0.85rem;font-weight:600;cursor:pointer">
+            <input type="checkbox" id="ews-lt-enabled" ${cfg.enabled ? "checked" : ""} />
+            <span>Enable Live Contextual Grammar Check (LanguageTool API)</span>
+          </label>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div>
+              <label class="ews-field-label" for="ews-lt-lang">LanguageTool Dialect</label>
+              <select id="ews-lt-lang" class="ews-input">
+                <option value="auto"${cfg.language === "auto" ? " selected" : ""}>Auto (Follows Goals Variant)</option>
+                <option value="en-US"${cfg.language === "en-US" ? " selected" : ""}>American English (en-US)</option>
+                <option value="en-GB"${cfg.language === "en-GB" ? " selected" : ""}>British English (en-GB)</option>
+                <option value="en-AU"${cfg.language === "en-AU" ? " selected" : ""}>Australian English (en-AU)</option>
+                <option value="en-CA"${cfg.language === "en-CA" ? " selected" : ""}>Canadian English (en-CA)</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;padding-bottom:6px">
+              <label style="display:flex;align-items:center;gap:8px;font-size:0.83rem;font-weight:600;cursor:pointer">
+                <input type="checkbox" id="ews-lt-picky" ${cfg.pickyMode ? "checked" : ""} />
+                <span>Picky Style Mode (stricter academic/style rules)</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label class="ews-field-label" for="ews-lt-ep">API Endpoint (Public Free / Self-Hosted / Pro)</label>
+            <input id="ews-lt-ep" class="ews-input" type="url" value="${escHtml(cfg.endpoint)}" placeholder="${escHtml(lt.DEFAULT_LT_ENDPOINT)}" />
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div>
+              <label class="ews-field-label" for="ews-lt-user">Pro Username (Optional)</label>
+              <input id="ews-lt-user" class="ews-input" type="text" value="${escHtml(cfg.username)}" placeholder="Leave blank for free public API" />
+            </div>
+            <div>
+              <label class="ews-field-label" for="ews-lt-key">Pro API Key (Optional)</label>
+              <input id="ews-lt-key" class="ews-input" type="password" value="${escHtml(cfg.apiKey)}" placeholder="Optional LanguageTool Plus key" />
+            </div>
+          </div>
+        </div>
+        <div class="ews-modal-foot" style="justify-content:space-between">
+          <button type="button" class="ews-btn ews-btn-sm" id="ews-lt-reset">Reset to Public Default</button>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="ews-btn" id="ews-m-cancel">Cancel</button>
+            <button type="button" class="ews-btn ews-btn-primary" id="ews-lt-save">✓ Save & Re-Check</button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("ews-lt-reset").addEventListener("click", () => {
+        document.getElementById("ews-lt-ep").value = lt.DEFAULT_LT_ENDPOINT;
+        document.getElementById("ews-lt-user").value = "";
+        document.getElementById("ews-lt-key").value = "";
+        document.getElementById("ews-lt-enabled").checked = true;
+      });
+      document.getElementById("ews-lt-save").addEventListener("click", () => {
+        lt.saveSettings({
+          enabled: document.getElementById("ews-lt-enabled").checked,
+          language: document.getElementById("ews-lt-lang").value,
+          pickyMode: document.getElementById("ews-lt-picky").checked,
+          endpoint: document.getElementById("ews-lt-ep").value.trim() || lt.DEFAULT_LT_ENDPOINT,
+          username: document.getElementById("ews-lt-user").value.trim(),
+          apiKey: document.getElementById("ews-lt-key").value.trim()
+        });
+        lt.clearCache();
+        this.closeModal();
+        this.runAnalysisNow();
+        this.showToast("Updated checking engine settings");
+      });
+      document.getElementById("ews-m-close").addEventListener("click", () => this.closeModal());
+      document.getElementById("ews-m-cancel").addEventListener("click", () => this.closeModal());
+      this.openModal();
     },
 
     getState() {
