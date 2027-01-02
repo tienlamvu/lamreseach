@@ -342,58 +342,57 @@
   }
 
   function loadScientificPlagDemo() {
-    const sampleManuscript = `Electrically tunable Stoner magnetism and valley Hall transport in Janus MoSSe
+    const sampleManuscript = `Band alignment and interfacial charge transfer in monolayer 2H-MoS2/graphene van der Waals heterostructures
 
-Vu Tien Lam1, Seong Chu Lim1,3,4*
-1Department of Energy Science, Sungkyunkwan University, Suwon 16419, Republic of Korea
-3Department of Smart Fabrication Technology, Sungkyunkwan University, Suwon 16419, Republic of Korea
-4Post-Silicon Core Facility Center, Sungkyunkwan University, Suwon 16419, Republic of Korea
-* Correspondence should be mailed to seonglim@skku.edu
+A. Researcher1, B. Collaborator1,2*
+1Department of Materials Science and Engineering, Example Institute of Technology, City 10001
+2Center for Two-Dimensional Electronics, Example Institute of Technology, City 10001
+* Correspondence should be mailed to correspondence@example.edu
 
 Abstract
-Electrical control of magnetism and valley states in two-dimensional semiconductors has been sought for low-power spintronic and valleytronic devices. Because a non-magnetic Janus MoSSe monolayer possesses an inherent out-of-plane electric dipole, applying a vertical electric field modulates its spin-orbit splitting and electronic dispersion. This study explores how intrinsic interstitial defects can be used to modulate the electronic and optical properties of the Bi0.5Na0.5TiO3 (110) surface, a promising lead-free piezoelectric material. Here, using first-principles calculations, we show that a vertically applied electric field of Ez ≈ ±1.0 V/Å triggers a giant Stark shift that pulls a nearly free-electron (NFE) state below the Fermi level, inducing an insulator-to-metal transition and itinerant Stoner ferromagnetism.
+Vertical stacking of two-dimensional semiconductors with Dirac semimetals provides a versatile route for low-power optoelectronic and photodetection devices. Because monolayer 2H-MoS2 exhibits a direct optical band gap while graphene offers ultrahigh carrier mobility, combining both layers yields tunable Schottky barrier heights across the van der Waals gap. This study explores how controlled interlayer spacing and biaxial strain modulate the electronic band alignment and optical absorption spectra of 2H-MoS2/graphene heterobilayers. Using first-principles density functional theory calculations, we show that reducing the interlayer distance shifts the Dirac cone relative to the conduction band minimum, enabling a smooth n-type to p-type Schottky contact transition.
 
 1. Introduction
-Two-dimensional transition metal dichalcogenides lacking spatial inversion symmetry exhibit contrasting Berry curvature peaks at inequivalent Brillouin zone corners, enabling optical and electrical valley control. Recent theoretical work has established that inserting light-element interstitial atoms into perovskite oxide surfaces strongly narrows the optical band gap while generating localized mid-gap electronic defect states. As previously noted in the literature, "the interplay between structural asymmetry and spin-orbit coupling unlocks robust valley-contrasting transport phenomena in atomically thin crystals."
+Two-dimensional transition metal dichalcogenides lacking spatial inversion symmetry exhibit strong excitonic absorption and sizeable spin-orbit splitting at the Brillouin zone corners, making them attractive active channels for atomically thin photodetectors. Recent theoretical work has established that introducing light-element substitutional dopants into layered chalcogenide interfaces narrows the effective contact barrier while generating localized interfacial charge states. As previously noted in the literature, "the interplay between interlayer van der Waals coupling and electrostatic gating unlocks broadband photoresponse in atomically thin heterostructures."
 
 2. Computational Details
-First-principles calculations were performed within density functional theory using the generalized gradient approximation with the Perdew-Burke-Ernzerhof (GGA-PBE) functional implemented in CASTEP and VASP. A plane-wave kinetic energy cutoff was set to 550 eV and Brillouin zone sampling used a 12x12x1 Monkhorst-Pack k-point grid with a vacuum layer of 20 Å along the z-axis.
+First-principles calculations were performed within density functional theory using the generalized gradient approximation with the Perdew-Burke-Ernzerhof (GGA-PBE) functional implemented in CASTEP and VASP. A plane-wave kinetic energy cutoff was set to 520 eV and Brillouin zone sampling used a 12x12x1 Monkhorst-Pack k-point grid with a vacuum layer of 20 Å along the z-axis.
 
 3. Results and Discussion
-Our calculations reveal that under an out-of-plane electric field exceeding 0.92 V/Å, the elevated density of states at the Fermi level satisfies the Stoner criterion and spontaneously polarizes the conduction electrons in monolayer Janus MoSSe. Simultaneously, the broken horizontal mirror symmetry couples the perpendicular dipole to relativistic spin-orbit interactions near the K and K' valleys, yielding a gate-switchable anomalous valley Hall conductivity.
+Our calculations reveal that under compressive out-of-plane strain reducing the interlayer spacing by 0.25 Å, enhanced pz-dz2 orbital overlap induces measurable charge redistribution across the 2H-MoS2/graphene interface. Simultaneously, applying an external vertical gate bias shifts the Fermi level across the semiconductor band gap, tuning the Schottky barrier height linearly over a 0.35 eV window.
 
 4. Conclusion
-In summary, applying a perpendicular electric field drives a clean transition from a non-magnetic semiconductor into a spin-polarized valley-Hall metal in Janus MoSSe. Under an out-of-plane electric field exceeding 0.92 V/Å, the elevated density of states at the Fermi level satisfies the Stoner criterion and spontaneously polarizes the conduction electrons in monolayer Janus MoSSe.
+In summary, combining vertical strain with electrostatic gating provides clean control over the Schottky contact polarity in 2H-MoS2/graphene van der Waals heterostructures. Our calculations reveal that under compressive out-of-plane strain reducing the interlayer spacing by 0.25 Å, enhanced pz-dz2 orbital overlap induces measurable charge redistribution across the 2H-MoS2/graphene interface.
 
 Acknowledgements
-This work was supported by the National Research Foundation of Korea (NRF) grant funded by the Korea government (MSIT).
+This work was supported by institutional computational research computing allocations.
 
 References
-[1] T. L. Vu et al., Dalat University Journal of Science 16, 1620 (2026). doi:10.37569/DalatUniversity.16.4S.1620(2026)
-[2] A. Y. Lu et al., Janus monolayers of transition metal dichalcogenides, Nature Nanotechnology 12, 744–749 (2017).`;
+[1] K. F. Mak et al., Atomically thin MoS2: A new direct-gap semiconductor, Phys. Rev. Lett. 105, 136805 (2010).
+[2] A. K. Geim and I. V. Grigorieva, Van der Waals heterostructures, Nature 499, 419–425 (2013).`;
 
     const ref1 = {
       id: "DEMO_REF_1",
-      name: "Vu_2026_BNT110_Interstitials.pdf",
+      name: "Sample_Ref_2025_MoS2_Graphene_Contact.pdf",
       format: "pdf",
       sizeBytes: 18400,
-      text: "First-principles calculation of the impact of interstitial point defects on the Bi0.5Na0.5TiO3 (110) surface. This study explores how intrinsic interstitial defects can be used to modulate the electronic and optical properties of the Bi0.5Na0.5TiO3 (110) surface, a promising lead-free piezoelectric material. Our DFT+U results show that interstitial impurities alter the surface work function and create localized defect bands."
+      text: "First-principles investigation of Schottky contact engineering in 2D heterostructures. This study explores how controlled interlayer spacing and biaxial strain modulate the electronic band alignment and optical absorption spectra of 2H-MoS2/graphene heterobilayers. Our DFT-D3 results show that interlayer coupling tunes the work function and interfacial dipole."
     };
     const ref2 = {
       id: "DEMO_REF_2",
-      name: "Kim_2024_Perovskite_Defect_Review.pdf",
+      name: "Sample_Ref_2024_TMD_Interface_Review.pdf",
       format: "pdf",
       sizeBytes: 12100,
-      text: "Review of point defects in lead-free perovskite oxide surfaces. Recent theoretical studies have demonstrated that introducing interstitial atoms into perovskite oxide surfaces narrows the optical band gap and creates localized mid-gap electronic defect states. First-principles calculations were performed within density functional theory using the generalized gradient approximation with the Perdew-Burke-Ernzerhof (GGA-PBE) functional."
+      text: "Review of contact engineering in two-dimensional chalcogenide devices. Recent theoretical studies have demonstrated that introducing substitutional dopants into layered chalcogenide interfaces narrows the effective contact barrier and creates localized interfacial charge states. First-principles calculations were performed within density functional theory using the generalized gradient approximation with the Perdew-Burke-Ernzerhof (GGA-PBE) functional."
     };
 
     const ta = document.getElementById("plag-text-input");
     if (ta) ta.value = sampleManuscript;
-    PLAG_STATE.targetDoc = { name: "Demo_Janus_MoSSe_Manuscript.docx", format: "docx", sizeBytes: sampleManuscript.length, text: sampleManuscript };
+    PLAG_STATE.targetDoc = { name: "Demo_MoS2_Graphene_Manuscript.docx", format: "docx", sizeBytes: sampleManuscript.length, text: sampleManuscript };
     global.currentPlagFile = { name: PLAG_STATE.targetDoc.name, text: sampleManuscript };
     PLAG_STATE.localCorpus = [ref1, ref2];
     _updateTargetFileBadge();
-    _toast("📑 Loaded Janus MoSSe Demo Manuscript (with SKKU front-matter, Acknowledgements, References + Verbatim & Strict Mosaic samples).", "success");
+    _toast("📑 Loaded 2H-MoS2/Graphene Demo Manuscript (with Front-Matter, Acknowledgements, References + Verbatim & Strict Mosaic samples).", "success");
   }
 
   // ---------- 4. Execute Turnitin-Standard Audit Pipeline ----------

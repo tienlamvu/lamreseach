@@ -65,12 +65,12 @@
   // --------------------------------------------------------------------------
   const BUILTIN_DEMOS = {
     academic: {
-      title: "Janus MoSSe & Perovskite Abstract (Academic Demo)",
+      title: "2H-MoS2 & Silicon Photovoltaics Abstract (Academic Demo)",
       goals: { domain: "academic", audience: "expert", formality: "formal", variant: "us", intent: "inform", stemPack: true },
       html: `<h2>Abstract</h2>
-<p>In this work, we investigate the electronic and magnetic anisotropy of two dimensional Janus MoSSe and Bi0.5Na0.5TiO3 heterostructures under an uniform out-of-plane electric field <span class="ews-math-node" contenteditable="false" data-latex="E_z = 0.5\\ \\text{V/Å}" data-display="false"></span> using first principles density functional theory calcuations [12–15]. In order to clarify the interfacial orbital hybridization, we evaluate the magnetic anisotropy energy in meV/f.u. across strained lattices. The the results shows a very unique modulation of spin-orbit coupling, and Fig. 1 summarizes the band color evolution while Figure 2 compares the spin colour map. However, these effects don't vanish at room temperature and provide a lot of opportunities for spintronic memory devices.</p>
+<p>In this work, we investigate the electronic band alignment and optical absorption of two dimensional 2H-MoS2 and SiO2 heterostructures under an uniform biaxial tensile strain <span class="ews-math-node" contenteditable="false" data-latex="\\varepsilon = 2.0\\%" data-display="false"></span> using first principles density functional theory calcuations [12–15]. In order to clarify the interfacial orbital hybridization, we evaluate the exciton binding energy in meV across strained lattices. The the results shows a very unique modulation of carrier mobility, and Fig. 1 summarizes the band color evolution while Figure 2 compares the optical colour map. However, these effects don't vanish at room temperature and provide a lot of opportunities for optoelectronic solar devices.</p>
 <h2>Methods</h2>
-<p>All first-principles calculations were performed using plane-wave pseudopotentials with a cutoff energy of 600 eV. The atomic structures were relaxed until residual forces were converged below 0.01 eV/Å, and dipole corrections were applied along the z-axis.</p>`
+<p>All first-principles calculations were performed using plane-wave pseudopotentials with a cutoff energy of 520 eV. The atomic structures were relaxed until residual forces were converged below 0.01 eV/Å, and dipole corrections were applied along the z-axis.</p>`
     },
     business: {
       title: "Q3 Research Milestone Update (Business Email Demo)",
@@ -101,7 +101,8 @@
   }
 
   function formatDuration(sec) {
-    if (!sec || sec < 60) return `${Math.max(1, Math.round(sec || 0))}s`;
+    if (!sec || sec <= 0) return "0s";
+    if (sec < 60) return `${Math.max(1, Math.round(sec))}s`;
     const m = Math.floor(sec / 60);
     const s = Math.round(sec % 60);
     return s > 0 ? `${m}m ${s}s` : `${m} min`;
@@ -195,13 +196,9 @@
       this.renderShell();
       this.bindGlobalEvents();
 
-      // Restore autosave OR load Academic Demo on first visit for instant delight
-      const restored = this.restoreAutosave();
-      if (!restored) {
-        this.loadDemo("academic", { silent: true });
-      } else {
-        this.runAnalysisNow();
-      }
+      // Start with a clean, blank editor on entry; demos load strictly on demand via Load Demo
+      try { localStorage.removeItem(STORAGE_DRAFT_KEY); } catch (_) {}
+      this.clearDocument({ silent: true });
     },
 
     initWorker() {
@@ -279,7 +276,7 @@
               <div class="ews-dropdown" id="ews-menu-demo">
                 <button type="button" class="ews-drop-item" data-demo="academic">
                   <span>🔬 Academic Physics / Materials Abstract</span>
-                  <small>Includes MoSSe, Bi0.5Na0.5TiO3, LaTeX math, units, citations & realistic issues</small>
+                  <small>Includes 2H-MoS2, SiO2, LaTeX math, units, citations & realistic issues</small>
                 </button>
                 <button type="button" class="ews-drop-item" data-demo="business">
                   <span>💼 Professional Business Email</span>
@@ -288,6 +285,11 @@
                 <button type="button" class="ews-drop-item" data-demo="general">
                   <span>📝 General Essay / Blog Draft</span>
                   <small>Natural style, confusables, contractions, and repetitive openings</small>
+                </button>
+                <div class="ews-drop-sep"></div>
+                <button type="button" class="ews-drop-item" data-demo="__clear__">
+                  <span>📄 Clear Editor (Blank Document)</span>
+                  <small>Reset canvas to an empty document</small>
                 </button>
               </div>
             </div>
@@ -430,7 +432,7 @@
                 <!-- Mode A: Rich Contenteditable Surface + Non-Destructive Underline Overlay -->
                 <div id="ews-underline-overlay" class="ews-underline-overlay" aria-hidden="true"></div>
                 <div id="ews-rich-editor" class="ews-rich-editor" contenteditable="true" spellcheck="false"
-                  data-placeholder="Start writing, paste your manuscript, open a Microsoft Word (.docx) file for lossless editing, or choose a sample from Load Demo..."></div>
+                  data-placeholder=""></div>
 
                 <!-- Mode B: Lossless .docx Interactive Canvas -->
                 <div id="ews-docx-canvas" class="ews-docx-canvas" style="display:none"></div>
@@ -450,7 +452,7 @@
                 <span id="ews-stat-wordhl" style="display:none"></span>
               </div>
               <div class="ews-status-group">
-                <span id="ews-stat-saved">Autosave ready</span>
+                <span id="ews-stat-saved">Ready</span>
                 <span>·</span>
                 <span id="ews-stat-engine" class="ews-engine-pill" title="Click to configure Live LanguageTool API & Offline Engine">⚡ Offline Web Worker</span>
               </div>
@@ -607,7 +609,9 @@
       $("ews-menu-demo").querySelectorAll("[data-demo]").forEach(btn => {
         btn.addEventListener("click", () => {
           $("ews-menu-demo").classList.remove("open");
-          this.loadDemo(btn.getAttribute("data-demo"));
+          const key = btn.getAttribute("data-demo");
+          if (key === "__clear__") this.clearDocument();
+          else this.loadDemo(key);
         });
       });
 
@@ -950,6 +954,33 @@
       this.originalPlainText = this.getPlainText();
       this.runAnalysisNow();
       this.scheduleAutosave();
+    },
+
+    clearDocument(opts) {
+      this.docxSession = null;
+      this.editingDocxBlockId = null;
+      this.setMode("direct");
+      this.dismissedKeys.clear();
+      this.undoStack = [];
+      this.redoStack = [];
+      this.activeIssueId = null;
+      this.highlightedWord = null;
+      this.ltIssues = [];
+      this.docTitle = "Untitled Document";
+      const ti = document.getElementById("ews-doc-title");
+      if (ti) ti.value = this.docTitle;
+      const editor = document.getElementById("ews-rich-editor");
+      if (editor) editor.innerHTML = "";
+      const overlay = document.getElementById("ews-underline-overlay");
+      if (overlay) overlay.innerHTML = "";
+      this.originalPlainText = "";
+      const savedEl = document.getElementById("ews-stat-saved");
+      if (savedEl) savedEl.textContent = "Ready";
+      try { localStorage.removeItem(STORAGE_DRAFT_KEY); } catch (_) {}
+      this.runAnalysisNow();
+      if (!opts || !opts.silent) {
+        this.showToast("Cleared editor");
+      }
     },
 
     loadDemo(key, opts) {
@@ -1776,14 +1807,15 @@
       const { score, counts, tones, metrics, effectiveVariant } = this.analysis;
 
       // Score SVG Gauge
+      const isBlank = !metrics || !metrics.words;
       const numEl = document.getElementById("ews-score-num");
       const arcEl = document.getElementById("ews-score-arc");
-      if (numEl) numEl.textContent = String(score);
+      if (numEl) numEl.textContent = isBlank ? "—" : String(score);
       if (arcEl) {
         const circ = 2 * Math.PI * 26; // ~163.36
-        const offset = circ * (1 - Math.max(0, Math.min(100, score)) / 100);
+        const offset = isBlank ? circ : circ * (1 - Math.max(0, Math.min(100, score)) / 100);
         arcEl.setAttribute("stroke-dashoffset", offset.toFixed(1));
-        arcEl.setAttribute("stroke", score >= 85 ? "#0f766e" : (score >= 65 ? "#d97706" : "#dc2626"));
+        arcEl.setAttribute("stroke", isBlank ? "#d3c2ab" : (score >= 85 ? "#0f766e" : (score >= 65 ? "#d97706" : "#dc2626")));
       }
 
       // Mobile badge
@@ -1793,8 +1825,10 @@
       // Tone pills
       const toneRow = document.getElementById("ews-tone-row");
       if (toneRow) {
-        toneRow.innerHTML = (tones || []).map(t => `<span class="ews-tone-pill">🎭 ${escHtml(t)}</span>`).join("") +
-          `<span class="ews-tone-pill">🌐 ${effectiveVariant === "uk" ? "UK English" : "US English"}</span>`;
+        toneRow.innerHTML = isBlank
+          ? ""
+          : (tones || []).map(t => `<span class="ews-tone-pill">🎭 ${escHtml(t)}</span>`).join("") +
+            `<span class="ews-tone-pill">🌐 ${effectiveVariant === "uk" ? "UK English" : "US English"}</span>`;
       }
 
       // Mini readability metrics
@@ -1877,6 +1911,10 @@
       // Suggestion Feed
       const feed = document.getElementById("ews-feed");
       if (!feed) return;
+      if (isBlank) {
+        feed.innerHTML = "";
+        return;
+      }
       if (!visible.length) {
         feed.innerHTML = `<div class="ews-empty-feed">
           <strong>✨ Looking sharp!</strong>

@@ -694,10 +694,10 @@
     if (sampleId === 2) {
       fileName = "LLZTO_Garnet_Solid_Electrolyte_Full_Manuscript.docx";
       fullText = `Grain boundary impedance suppression and dendritic lithium propagation mitigation in Ta-doped garnet solid-state electrolytes (Li6.4La3Zr1.4Ta0.6O12)
-Vu Tien Lam1, Minjae Park1, Seong Chu Lim1,2*
-1Department of Energy Science, Sungkyunkwan University, Suwon 16419, Republic of Korea
-2Department of Smart Fabrication Technology, Sungkyunkwan University, Suwon 16419, Republic of Korea
-*Correspondence: seonglim@skku.edu
+A. Researcher1, M. Park1, B. Collaborator1,2*
+1Department of Materials Science and Engineering, Example Institute of Technology, City 10001
+2Center for Solid-State Energy Storage, Example Institute of Technology, City 10001
+*Correspondence: correspondence@example.edu
 
 Abstract
 All-solid-state lithium metal batteries promise superior energy density and intrinsic safety compared to conventional liquid-electrolyte systems. However, rapid dendritic lithium propagation along ceramic grain boundaries remains a catastrophic failure bottleneck. Here, we engineer dense, sub-micron grained Li6.4La3Zr1.4Ta0.6O12 (LLZTO) garnet solid electrolytes via rapid induction spark plasma sintering and interface engineering. In-situ synchrotron X-ray diffraction, electrochemical impedance spectroscopy (EIS), and aberration-corrected HAADF-STEM combined with density functional theory (DFT) nudged elastic band calculations uncover the atomic structure and lithium-ion transport kinetics across grain boundaries. Tantalum substitution lowers the grain-boundary activation energy to 0.28 eV, delivering a room-temperature ionic conductivity of 1.34 mS/cm. Symmetrical Li|LLZTO|Li cells achieve a critical current density exceeding 2.4 mA/cm² and stable cycling over 1,200 hours without short-circuiting. In-situ XPS depth profiling reveals a dynamically self-healing Li-Al alloy interfacial interlayer that suppresses interphase degradation.
@@ -740,44 +740,44 @@ References
 [21] S. Kim et al., Energy Storage Mater. 65, 103112 (2024).
 [22] J. Park et al., Adv. Energy Mater. 14, 2401120 (2024).`;
     } else {
-      fileName = "Janus_MoSSe_Stoner_Valley_Hall_Full_Manuscript.docx";
-      fullText = `Electrically tunable Stoner magnetism and valley Hall transport in monolayer Janus MoSSe
-Vu Tien Lam1, Seong Chu Lim1,2*
-1Department of Energy Science, Sungkyunkwan University, Suwon 16419, Republic of Korea
-2Department of Smart Fabrication Technology, Sungkyunkwan University, Suwon 16419, Republic of Korea
-*Correspondence: lamvt.skku@gmail.com
+      fileName = "MoS2_Graphene_Heterostructure_Full_Manuscript.docx";
+      fullText = `Interfacial band alignment and Schottky barrier engineering in 2H-MoS2/graphene van der Waals heterostructures
+A. Researcher1, B. Collaborator1,2*
+1Department of Materials Science and Engineering, Example Institute of Technology, City 10001
+2Center for Two-Dimensional Optoelectronics, Example Institute of Technology, City 10001
+*Correspondence: correspondence@example.edu
 
 Abstract
-Electrical control of magnetism and valley degrees of freedom in two-dimensional non-magnetic semiconductors is highly desirable for ultra-low-power spintronic and valleytronic logic devices. Because Janus transition metal dichalcogenide monolayers possess an intrinsic out-of-plane electric dipole moment due to broken mirror symmetry, perpendicular electric fields offer a direct handle on their electronic structure. Here, using first-principles density functional theory (DFT) calculations with spin-orbit coupling (SOC) and Wannier-interpolated Berry curvature analysis, we demonstrate that a vertical electric field of Ez = 0.85 V/Å induces a giant Stark shift that drives a nearly free-electron (NFE) conduction band across the Fermi level in pristine Janus MoSSe. The resulting sharp van Hove singularity in the density of states triggers an insulator-to-metal transition and satisfies the Stoner criterion, stabilizing itinerant ferromagnetism with a magnetic moment of 0.42 µB per formula unit. Concurrently, broken time-reversal and inversion symmetries lift the K/K' valley degeneracy by 68 meV and produce a giant opposing Berry curvature (±46 Å²) enabling electrically switchable anomalous valley Hall transport.
+Vertical integration of two-dimensional semiconductors with Dirac semimetals provides an effective platform for ultra-thin photodetectors, field-effect transistors, and photocatalytic interfaces. Because monolayer 2H-MoS2 exhibits a direct visible-range band gap while graphene offers high carrier mobility and broad spectral transparency, controlling the interfacial Schottky barrier height across the van der Waals gap is essential for device efficiency. Here, using first-principles density functional theory (DFT) calculations with dispersion corrections (DFT-D3), hybrid HSE06 benchmarks, and spin-orbit coupling (SOC), we systematically investigate the electronic band alignment, interfacial charge redistribution, and optical absorption of 2H-MoS2/graphene heterobilayers under vertical electric fields and interlayer spacing modulation. Reducing the equilibrium interlayer distance from 3.36 Å to 3.05 Å drives an n-type to p-type Schottky contact transition while enhancing visible-light optical absorption by 28% without disrupting the linear Dirac dispersion of graphene.
 
-Keywords: Janus MoSSe, Stoner ferromagnetism, valley Hall effect, Berry curvature, Rashba spin-orbit coupling, DFT, CASTEP, spintronics
+Keywords: 2H-MoS2, graphene, van der Waals heterostructure, Schottky barrier, band alignment, DFT, optical absorption, optoelectronics
 
 1. Introduction
-Two-dimensional (2D) transition metal dichalcogenides (TMDs) such as MoS2 and WSe2 host coupled spin-valley physics governed by broken spatial inversion symmetry and strong spin-orbit coupling. However, realizing nonvolatile magnetic ordering and valley polarization in pristine non-magnetic TMDs typically requires external magnetic fields, magnetic doping, or proximity coupling to ferromagnetic substrates, which introduce interfacial disorder and limit device scalability. Recently synthesized Janus MoSSe monolayers break out-of-plane mirror symmetry, generating an intrinsic built-in vertical electric field and pronounced Rashba spin splitting at the Gamma point. Exploiting external vertical electric fields to modulate both the intrinsic dipole and high-lying nearly free-electron states provides an all-electrical route toward switchable 2D ferromagnetism without chemical substitution.
+Two-dimensional (2D) transition metal dichalcogenides (TMDs) such as MoS2 and WS2 possess strong light-matter interactions, mechanical flexibility, and thickness-dependent electronic band structures. However, high contact resistance at conventional three-dimensional metal/TMD junctions due to Fermi-level pinning and metal-induced gap states severely degrades carrier injection efficiency. Replacing bulk metal electrodes with atomically flat monolayer graphene suppresses chemical bonding disorder across the interface and preserves clean van der Waals coupling. Quantifying how vertical electric fields and compressive interlayer strain jointly tune the Schottky barrier height and interfacial dipole provides practical design guidelines for low-contact-resistance 2D optoelectronic devices.
 
 2. Computational Methods
-All first-principles calculations were performed using plane-wave density functional theory implemented in CASTEP and cross-validated in VASP with the Perdew-Burke-Ernzerhof (GGA-PBE) exchange-correlation functional and Grimme DFT-D3 van der Waals corrections. Norm-conserving relativistic pseudopotentials with explicit spin-orbit coupling (SOC) were employed using a plane-wave kinetic energy cutoff of 700 eV and a dense 18x18x1 Monkhorst-Pack k-point grid. A vacuum slab exceeding 25 Å along the z-direction with dipole correction prevented spurious periodic interactions. Structural relaxation converged forces below 0.005 eV/Å and total energy tolerance to 1e-7 eV/atom. Phonon dispersion spectra and 10 ps ab-initio molecular dynamics (AIMD) simulations at 300 K confirmed dynamical and thermal stability under high electric fields. Berry curvature and anomalous Hall conductivity were evaluated via Wannier90 maximally localized Wannier functions on a 300x300 k-mesh (Eq. (1)–(3)). Convergence benchmarks for cutoff energy, k-mesh, and HSE06 hybrid functional validation are documented in Supplementary Information.
+All first-principles calculations were performed using plane-wave density functional theory implemented in VASP and cross-validated in CASTEP with the Perdew-Burke-Ernzerhof (GGA-PBE) exchange-correlation functional and Grimme DFT-D3 van der Waals corrections. Projector augmented-wave potentials with explicit spin-orbit coupling (SOC) were employed using a plane-wave kinetic energy cutoff of 520 eV and a dense 12x12x1 Monkhorst-Pack k-point grid for the commensurate 4x4 MoS2 / 5x5 graphene supercell (lattice mismatch below 1.2%). A vacuum slab exceeding 22 Å along the z-direction with dipole correction prevented spurious periodic interactions. Structural relaxation converged forces below 0.005 eV/Å and total energy tolerance to 1e-6 eV/atom. Phonon dispersion spectra and 10 ps ab-initio molecular dynamics (AIMD) simulations at 300 K confirmed dynamical and thermal stability. Electronic band unfolding, planar-averaged charge density difference, and frequency-dependent dielectric absorption tensors were evaluated using HSE06 hybrid functional checkpoints (Eq. (1)–(3)). Convergence benchmarks for cutoff energy and k-mesh are documented in Supplementary Information.
 
 3. Results and Discussion
-Fig. 1 illustrates the crystal structure, electrostatic potential profile, and intrinsic dipole difference (ΔΦ = 0.74 eV) of monolayer Janus MoSSe. Under an applied perpendicular electric field Ez ranging from -1.0 to +1.0 V/Å, the band gap narrows linearly due to the giant Stark effect (Fig. 2). At the critical threshold Ez = 0.85 V/Å, the interlayer nearly free-electron (NFE) state shifts below the Fermi energy, creating an abrupt peak in the electronic density of states N(EF) = 4.6 states/eV (Table 1). According to the Stoner criterion I·N(EF) > 1 (Eq. (2)), spontaneous spin splitting emerges, yielding an itinerant ferromagnetic ground state lower in energy by 14.2 meV/f.u. relative to the non-magnetic state (Fig. 3). Relativistic SOC band structures in Fig. 4 reveal pronounced valley splitting of 68 meV between the K and K' valleys alongside a tunable Rashba parameter αR = 0.92 eV·Å around the Gamma valley. Integrating the Wannier Berry curvature Ωz(k) across the hexagonal Brillouin zone (Fig. 5 and Table 2) yields contrasting peaks of +46.4 Å² at K and -41.8 Å² at K', producing a finite anomalous valley Hall conductivity measurable via nonlocal Hall bar geometry.
+Fig. 1 illustrates the relaxed commensurate 2H-MoS2/graphene supercell, equilibrium interlayer spacing (d0 = 3.36 Å), and planar-averaged electrostatic potential profile showing a modest interfacial work function shift (ΔΦ = 0.14 eV). The unfolded electronic band structure (Fig. 2) confirms that both the linear Dirac cone of graphene and the direct K-valley band gap of monolayer MoS2 (1.78 eV at PBE, 2.15 eV at HSE06) remain well preserved, yielding an equilibrium n-type Schottky barrier height ΦBn = 0.46 eV (Table 1). Applying a perpendicular electric field Ez from -0.6 to +0.6 V/Å shifts the graphene Fermi level monotonically across the MoS2 band gap (Eq. (2)), enabling reversible switching between n-type and p-type Schottky barriers (Fig. 3). Furthermore, compressive interlayer strain reducing d to 3.05 Å strengthens S-pz and C-pz orbital overlap, inducing charge transfer of 0.018 e/unit cell and narrowing ΦBn toward Ohmic contact (Fig. 4). Optical absorption spectra computed from the imaginary dielectric function ε2(ω) (Fig. 5 and Table 2) exhibit enhanced visible-range absorption peaks between 1.8 and 3.1 eV, demonstrating promising broadband photoresponse.
 
 4. Conclusions
-Our first-principles investigation establishes an all-electrical mechanism to induce Stoner ferromagnetism and tunable valley Hall transport in pristine Janus MoSSe monolayers via giant Stark shifting of nearly free-electron states. These quantitative predictions provide experimentally accessible signatures for gate-controlled 2D spintronic and valleytronic memories.
+Our first-principles investigation establishes quantitative guidelines for tuning the Schottky barrier height, contact polarity, and optical absorption in 2H-MoS2/graphene van der Waals heterostructures via vertical electric fields and interlayer spacing control.
 
 References
-[1] A.-Y. Lu et al., Nature Nanotechnology 12, 744 (2017).
-[2] J. Zhang et al., ACS Nano 11, 8192 (2017).
-[3] T. Hu et al., Phys. Rev. B 97, 235404 (2018).
-[4] Q.-F. Yao et al., Phys. Rev. B 95, 165401 (2017).
-[5] Y. C. Cheng et al., Europhys. Lett. 102, 57001 (2013).
-[6] L. Dong et al., ACS Nano 11, 8242 (2017).
-[7] M. Yagmurcukardes et al., Appl. Phys. Rev. 7, 011311 (2020).
-[8] K. F. Mak et al., Nature Physics 10, 344 (2014).
-[9] D. Xiao et al., Phys. Rev. Lett. 108, 196802 (2012).
-[10] C. Gong et al., Nature 546, 265 (2017).
-[11] B. Huang et al., Nature 546, 270 (2017).
-[12] S. Jiang et al., Nature Materials 17, 406 (2018).
-[13] T. Cao et al., Phys. Rev. Lett. 114, 236602 (2015).
+[1] K. F. Mak et al., Phys. Rev. Lett. 105, 136805 (2010).
+[2] A. K. Geim and I. V. Grigorieva, Nature 499, 419 (2013).
+[3] Y. Ma et al., Nanoscale 3, 3883 (2011).
+[4] C. Jin et al., Phys. Rev. B 91, 121409 (2015).
+[5] Y. Liu et al., Nature Reviews Materials 1, 16042 (2016).
+[6] L. Britnell et al., Science 340, 1311 (2013).
+[7] J. Padilha et al., Phys. Rev. B 90, 205420 (2014).
+[8] K. S. Novoselov et al., Science 353, aac9439 (2016).
+[9] S. Bertolazzi et al., ACS Nano 5, 9703 (2011).
+[10] B. Radisavljevic et al., Nature Nanotechnology 6, 147 (2011).
+[11] H. J. Conley et al., Nano Lett. 13, 3626 (2013).
+[12] A. Allain et al., Nature Materials 14, 1195 (2015).
+[13] W. Zhang et al., Sci. Rep. 4, 3826 (2014).
 [14] Y. Guo et al., npj Comput. Mater. 7, 180 (2021).
 [15] W. Zhou et al., Phys. Rev. B 104, 125410 (2021).
 [16] H. Chen et al., Phys. Rev. B 106, 085412 (2022).

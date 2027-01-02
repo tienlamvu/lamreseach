@@ -323,78 +323,78 @@ Oxygen vacancies preferentially segregate at 180-degree domain walls, lowering t
     } else {
       // Rich Scientific Revision Sample testing EVERY Mode A edge case:
       // 1) Moved paragraph across sections (Intro -> Results & Discussion)
-      // 2) Numerical/unit changes (160 meV -> 185 meV, 480 eV -> 520 eV, ±0.85 V/Å -> ±1.0 V/Å, 0.38 µB -> 0.42 µB)
+      // 2) Numerical/unit changes (148 meV -> 152 meV, 480 eV -> 520 eV, 2.0% -> 4.0%, 1.45 eV -> 1.12 eV)
       // 3) Citation additions/removals ([11] removed, [14], [15] added)
       // 4) Structured Table cell-by-cell edits & new row
-      nameA = "Janus_MoSSe_Original_v1.docx";
-      nameB = "Janus_MoSSe_Revised_v2.docx";
+      nameA = "MoS2_Strain_Original_v1.docx";
+      nameB = "MoS2_Strain_Revised_v2.docx";
       fmtA = "md";
       fmtB = "md";
-      rawA = `# Electrically Tunable Stoner Magnetism and Valley Hall Transport in Monolayer Janus MoSSe
+      rawA = `# Strain-Tunable Electronic Band Structure and Optical Absorption in Monolayer 2H-MoS2
 
 ## Abstract
-Electrical control of magnetism and valley polarization in two-dimensional non-magnetic semiconductors is highly desirable for low-power spintronics. Using first-principles density functional theory (DFT) calculations with spin-orbit coupling (SOC), we show that a perpendicular electric field of ±0.85 V/Å induces a Stark shift that closes the bandgap in monolayer Janus MoSSe. At the insulator-to-metal threshold, a van Hove singularity triggers itinerant ferromagnetism with a magnetic moment of 0.38 µB per formula unit and a valley splitting of 160 meV at the K/K' points [1,2].
+Mechanical strain engineering of two-dimensional semiconductors offers a clean route to tailor band gaps and carrier transport for flexible optoelectronics. Using first-principles density functional theory (DFT) calculations with spin-orbit coupling (SOC), we show that biaxial tensile strain up to 2.0% lowers the direct band gap of monolayer 2H-MoS2 from 1.78 eV to 1.45 eV. Across this regime, the valence band maximum remains at the K point with a spin-orbit splitting of 148 meV while the optical absorption onset redshifts into the near-infrared [1,2].
 
 ## 1. Introduction
-Two-dimensional transition metal dichalcogenides (TMDs) such as MoS2 and WS2 exhibit coupled spin-valley locking due to broken inversion symmetry and strong spin-orbit coupling [1]. However, inducing switchable ferromagnetism in pristine non-magnetic monolayers without magnetic doping remains an open challenge [3].
+Two-dimensional transition metal dichalcogenides (TMDs) such as MoS2 and WS2 exhibit direct band gaps in the monolayer limit and strong excitonic resonances due to reduced dielectric screening [1]. However, achieving continuous, reversible modulation of both the band gap and effective carrier mass remains essential for flexible photonic emitters [3].
 
-Importantly, the broken out-of-plane mirror symmetry of Janus MoSSe creates an intrinsic vertical dipole moment of 0.74 eV that couples linearly to external gate electric fields, enabling reversible electrostatic modulation of both Rashba splitting and Berry curvature across the hexagonal Brillouin zone [4,5].
+Importantly, because the Mo-d orbitals governing the conduction and valence band edges respond differently to Mo-S bond elongation, biaxial strain shifts the K and Gamma valence states at contrasting deformation potentials, enabling reversible direct-to-indirect crossover [4,5].
 
 ## 2. Computational Methods
 All first-principles calculations were carried out in CASTEP using norm-conserving pseudopotentials with the GGA-PBE functional, a plane-wave kinetic energy cutoff of 480 eV, and a 12x12x1 Monkhorst-Pack k-point grid [11]. A 20 Å vacuum slab was applied along the c-axis to prevent periodic image interactions.
 
 ## 3. Results and Discussion
-Fig. 1 shows the relaxed monolayer geometry and electrostatic potential step of Janus MoSSe. Applying a vertical electric field of ±0.85 V/Å pulls the nearly free-electron (NFE) conduction state across the Fermi level, triggering Stoner ferromagnetism with an exchange energy gain of 11.4 meV/f.u. and a magnetic moment of 0.38 µB.
+Fig. 1 shows the relaxed lattice geometry and electronic band dispersion of monolayer 2H-MoS2. Applying 2.0% biaxial tensile strain narrows the direct K-K gap to 1.45 eV while reducing the electron effective mass from 0.48 m0 to 0.39 m0.
 
-At the K and K' valleys, broken time-reversal symmetry lifts the valley degeneracy by 160 meV and yields contrasting Berry curvature peaks of +41.2 Å² and -38.6 Å² (Table 1).
+At the K and K' valleys, broken inversion symmetry preserves a valence-band spin splitting of 148 meV and enhances the visible-region dielectric absorption edge (Table 1).
 
-| Field Ez (V/Å) | Bandgap (eV) | Magnetic Moment (µB) | Valley Splitting (meV) | Berry Curvature Ωz (Å²) |
+| Strain ε (%) | Bandgap (eV) | Gap Type | VBM SOC Split (meV) | Electron m* (m0) |
 | --- | --- | --- | --- | --- |
-| 0.00 | 1.54 | 0.00 | 0 | +28.4 |
-| 0.50 | 0.72 | 0.00 | 0 | +34.1 |
-| 0.85 | 0.00 | 0.38 | 160 | +41.2 |
+| 0.0 | 1.78 | Direct (K-K) | 148 | 0.48 |
+| 1.0 | 1.61 | Direct (K-K) | 149 | 0.43 |
+| 2.0 | 1.45 | Direct (K-K) | 148 | 0.39 |
 
 ## 4. Conclusions
-Our calculations demonstrate all-electrical Stoner ferromagnetism and tunable valley Hall transport in pristine Janus MoSSe monolayers, opening pathways toward voltage-controlled spintronic memory.
+Our calculations demonstrate continuous strain tuning of the band gap and carrier effective mass in monolayer 2H-MoS2, guiding flexible optoelectronic device design.
 
 ## References
-[1] A.-Y. Lu et al., Nature Nanotechnology 12, 744 (2017).
-[2] J. Zhang et al., ACS Nano 11, 8192 (2017).
+[1] K. F. Mak et al., Phys. Rev. Lett. 105, 136805 (2010).
+[2] A. Splendiani et al., Nano Lett. 10, 1271 (2010).
 [11] M. D. Segall et al., J. Phys.: Condens. Matter 14, 2717 (2002).`;
 
-      rawB = `# Electrically Tunable Stoner Magnetism and Anomalous Valley Hall Transport in Monolayer Janus MoSSe
+      rawB = `# Strain-Tunable Electronic Band Structure, Direct-to-Indirect Crossover, and Optical Absorption in Monolayer 2H-MoS2
 
 ## Abstract
-Electrical control of magnetism and valley polarization in two-dimensional non-magnetic semiconductors is highly desirable for ultra-low-power spintronic and valleytronic logic devices. Using first-principles density functional theory (DFT) calculations with relativistic spin-orbit coupling (SOC) and Wannier90 interpolation, we show that a perpendicular electric field of ±1.0 V/Å induces a giant Stark shift that drives a nearly free-electron (NFE) band across the Fermi level in monolayer Janus MoSSe. At the insulator-to-metal threshold, a sharp van Hove singularity satisfies the Stoner criterion, stabilizing itinerant ferromagnetism with a magnetic moment of 0.42 µB per formula unit and a giant valley splitting of 185 meV at the K/K' points [1,2,14].
+Mechanical strain engineering of two-dimensional semiconductors offers a clean, reversible route to tailor band gaps and carrier transport for flexible optoelectronic and photonic devices. Using first-principles density functional theory (DFT) calculations with relativistic spin-orbit coupling (SOC) and hybrid HSE06 benchmarks, we show that biaxial tensile strain up to 4.0% lowers the band gap of monolayer 2H-MoS2 from 1.78 eV to 1.12 eV and triggers a direct-to-indirect crossover near 2.2% strain. Across this regime, the K-valley spin-orbit splitting increases slightly to 152 meV while the optical absorption onset redshifts smoothly across the visible spectrum [1,2,14].
 
 ## 1. Introduction
-Two-dimensional transition metal dichalcogenides (TMDs) such as MoS2, WS2, and WSe2 exhibit coupled spin-valley locking due to broken spatial inversion symmetry and strong spin-orbit coupling [1]. However, inducing nonvolatile, gate-switchable ferromagnetism in pristine non-magnetic monolayers without magnetic doping or substrate proximity remains a central challenge [3,14].
+Two-dimensional transition metal dichalcogenides (TMDs) such as MoS2, WS2, and WSe2 exhibit direct band gaps in the monolayer limit and strong excitonic resonances due to reduced dielectric screening [1]. However, achieving continuous, reversible modulation of both the band gap and carrier effective mass without structural buckling remains essential for flexible photonic emitters [3,14].
 
 ## 2. Computational Methods
-All first-principles calculations were carried out in CASTEP and cross-validated in VASP using relativistic norm-conserving pseudopotentials with the GGA-PBE functional plus Grimme DFT-D3 dispersion corrections, a plane-wave kinetic energy cutoff of 520 eV, and a dense 18x18x1 Monkhorst-Pack k-point grid [14,15]. A 25 Å vacuum slab with explicit dipole correction was applied along the c-axis to eliminate spurious periodic image interactions. Thermal stability at 300 K was confirmed via 10 ps ab-initio molecular dynamics (AIMD) trajectories.
+All first-principles calculations were carried out in CASTEP and cross-validated in VASP using relativistic norm-conserving pseudopotentials with the GGA-PBE functional plus Grimme DFT-D3 dispersion corrections, a plane-wave kinetic energy cutoff of 520 eV, and a dense 18x18x1 Monkhorst-Pack k-point grid [14,15]. A 25 Å vacuum slab with explicit dipole correction was applied along the c-axis to eliminate spurious periodic image interactions. Dynamical stability under 4.0% strain was confirmed via DFPT phonon dispersion spectra.
 
 ## 3. Results and Discussion
-Importantly, the broken out-of-plane mirror symmetry of Janus MoSSe creates an intrinsic vertical dipole moment of 0.74 eV that couples linearly to external gate electric fields, enabling reversible electrostatic modulation of both Rashba splitting and Berry curvature across the hexagonal Brillouin zone [4,5].
+Importantly, because the Mo-d orbitals governing the conduction and valence band edges respond differently to Mo-S bond elongation, biaxial strain shifts the K and Gamma valence states at contrasting deformation potentials, enabling reversible direct-to-indirect crossover [4,5].
 
-Fig. 1 shows the relaxed monolayer geometry and electrostatic potential step of Janus MoSSe. Applying a vertical electric field of ±1.0 V/Å pulls the nearly free-electron (NFE) conduction state across the Fermi level, triggering Stoner ferromagnetism with an exchange energy gain of 14.2 meV/f.u. and a magnetic moment of 0.42 µB.
+Fig. 1 shows the relaxed lattice geometry and electronic band dispersion of monolayer 2H-MoS2. Applying 4.0% biaxial tensile strain narrows the indirect Gamma-K gap to 1.12 eV while reducing the electron effective mass from 0.48 m0 to 0.34 m0.
 
-At the K and K' valleys, broken time-reversal symmetry lifts the valley degeneracy by 185 meV and yields contrasting Berry curvature peaks of +46.4 Å² and -41.8 Å² (Table 1), driving a measurable anomalous valley Hall conductivity.
+At the K and K' valleys, broken inversion symmetry preserves a valence-band spin splitting of 152 meV and redshifts the visible-region dielectric absorption edge (Table 1), consistent with photoluminescence experiments.
 
-| Field Ez (V/Å) | Bandgap (eV) | Magnetic Moment (µB) | Valley Splitting (meV) | Berry Curvature Ωz (Å²) |
+| Strain ε (%) | Bandgap (eV) | Gap Type | VBM SOC Split (meV) | Electron m* (m0) |
 | --- | --- | --- | --- | --- |
-| 0.00 | 1.54 | 0.00 | 0 | +28.4 |
-| 0.50 | 0.72 | 0.00 | 0 | +34.1 |
-| 0.85 | 0.14 | 0.00 | 0 | +37.8 |
-| 1.00 | 0.00 | 0.42 | 185 | +46.4 |
+| 0.0 | 1.78 | Direct (K-K) | 148 | 0.48 |
+| 1.0 | 1.61 | Direct (K-K) | 149 | 0.43 |
+| 2.0 | 1.42 | Direct (K-K) | 150 | 0.39 |
+| 4.0 | 1.12 | Indirect (Γ-K) | 152 | 0.34 |
 
 ## 4. Conclusions
-Our relativistic first-principles and AIMD calculations establish an all-electrical pathway to Stoner ferromagnetism and tunable anomalous valley Hall transport in pristine Janus MoSSe monolayers, opening realistic routes toward voltage-controlled spintronic memory.
+Our relativistic first-principles and DFPT phonon calculations establish continuous strain tuning of the band gap, crossover threshold, and carrier effective mass in monolayer 2H-MoS2, guiding flexible optoelectronic device design.
 
 ## References
-[1] A.-Y. Lu et al., Nature Nanotechnology 12, 744 (2017).
-[2] J. Zhang et al., ACS Nano 11, 8192 (2017).
-[14] W. Zhou et al., Phys. Rev. B 104, 125410 (2021).
-[15] Y. Kim et al., ACS Nano 18, 5210 (2024).`;
+[1] K. F. Mak et al., Phys. Rev. Lett. 105, 136805 (2010).
+[2] A. Splendiani et al., Nano Lett. 10, 1271 (2010).
+[14] H. J. Conley et al., Nano Lett. 13, 3626 (2013).
+[15] C. R. Zhu et al., Phys. Rev. B 88, 121301 (2013).`;
     }
 
     DIFF_STATE.rawTextA = rawA;
