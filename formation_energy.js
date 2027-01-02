@@ -28,6 +28,29 @@ window.FE_STUDIO_STATE = {
   clipAtBound: true,
   tempK: 1000,
   fermiEv: 0.0,
+  hostEgapEv: 2.0,
+  hostVbmEv: 0.0,
+  gasTempCorrEnabled: false,
+  gasPressureAtm: 1.0,
+  concDimMode: "auto",    // "auto" | "2d" | "3d"
+  concNSite: null,        // null = auto (1e15 cm^-2 for 2D or 1e22 cm^-3 for 3D)
+  concDegeneracy: 1,
+  concDSvibKb: 0,
+  concTMin: 300,
+  concTMax: 1500,
+  concPlotMode: "arrhenius_T", // "arrhenius_T" | "arrhenius_invT" | "conc_muX"
+  useChargeNeutrality: false,
+  meEff: 0.5,
+  mhEff: 0.5,
+  tab5Mode: "auto",       // "auto" | "ctl" | "efield"
+  bindingComplexId: null,
+  bindingAId: null,
+  bindingBId: null,
+  showBindingInset: true,
+  ctlResult: null,
+  bindingResult: null,
+  neutralityResult: null,
+  arrheniusResult: null,
   legendOutside: true,
   showZeroRef: false,
   showFieldDelta: false,
@@ -418,6 +441,12 @@ function _feParseCastepCaseTexts(nameHint, texts) {
   const fGridM = paramTxt.match(/^\s*fine_grid_scale\s*[:=]\s*([\d.]+)/im) || cTxt.match(/size of\s+fine\s+grid\s*:\s*([\d.]+)/i);
   const fbcM = paramTxt.match(/^\s*finite_basis_corr\s*[:=]\s*([^\r\n#]+)/im) || cTxt.match(/finite basis set correction\s*:\s*([^\r\n]+)/i);
 
+  // Optional VBM & Band Gap auto-extraction from .castep log when printed
+  const egapM = cTxt.match(/(?:Band\s*gap|Electronic\s*band\s*gap)\s*[:=]\s*([\d.]+)\s*eV/i);
+  const vbmM = cTxt.match(/(?:VBM|Valence\s*band\s*maximum|HOMO)\s*[:=]\s*([+-]?[\d.]+)\s*eV/i);
+  const parsedEgapEv = egapM ? parseFloat(egapM[1]) : null;
+  const parsedVbmEv = vbmM ? parseFloat(vbmM[1]) : (Number.isFinite(logInfo?.fermiEnergyEv) ? logInfo.fermiEnergyEv : null);
+
   return {
     name: nameHint,
     folder: nameHint,
@@ -430,6 +459,8 @@ function _feParseCastepCaseTexts(nameHint, texts) {
     freeEv: freeE,
     dispEv: dispE,
     fermiEv: logInfo?.fermiEnergyEv ?? polarInfo?.fermiEv ?? null,
+    parsedEgapEv,
+    parsedVbmEv,
     functional: logInfo?.functional || polarInfo?.xcFunctional || "GGA-PBE",
     xcCode,
     sedcApply,
@@ -782,9 +813,11 @@ async function _feIngestParsedRecords(parsed, role = "defect", append = true) {
         color: sty.color,
         dash: sty.dash,
         width: 2.0,
-        vbmEv: 0,
-        egapEv: 1.5,
+        vbmEv: rec.parsedVbmEv ?? S.hostVbmEv ?? 0,
+        egapEv: rec.parsedEgapEv ?? S.hostEgapEv ?? 2.0,
+        dVAlign: 0,
         eCorrQ: 0,
+        degeneracy: 1,
         isDemo: false
       });
       addedCases++;
@@ -824,6 +857,13 @@ function clearFormationEnergyData() {
   S.showBoundLine = false;
   S.diagnostics = null;
   S.summary = null;
+  S.ctlResult = null;
+  S.bindingResult = null;
+  S.neutralityResult = null;
+  S.arrheniusResult = null;
+  S.bindingComplexId = null;
+  S.bindingAId = null;
+  S.bindingBId = null;
   if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("fe-main-canvas");
   renderFormationEnergyAll();
   if (typeof showToast === "function") showToast("Cleared Formation Energy workspace.", "info");
@@ -862,8 +902,128 @@ function loadFormationEnergyDemo(mode = "mosi2n2p2") {
   S.polyAxisA = "";
   S.polyAxisB = "";
   S.polySliceVal = null;
+  S.ctlResult = null;
+  S.bindingResult = null;
+  S.neutralityResult = null;
+  S.arrheniusResult = null;
+  S.bindingComplexId = null;
+  S.bindingAId = null;
+  S.bindingBId = null;
+  S.tab5Mode = "auto";
+  S.useChargeNeutrality = false;
+  S.gasTempCorrEnabled = false;
+  S.concNSite = null;
+  S.concDimMode = "auto";
+  S.concDegeneracy = 1;
+  S.concDSvibKb = 0;
   S.nextId = 1;
   if (typeof PlotViewportEngine !== "undefined") PlotViewportEngine.reset("fe-main-canvas");
+
+  if (mode === "charged_ctl") {
+    // Phase 2 Charged Defects, CTLs ε(q1/q2), Complex Binding E_b & Self-Consistent Charge Neutrality Demo
+    // Includes exact Phase 2 verification benchmark: V_X (E_f(0)=2.0, E_f(+1,0)=1.2, E_f(-1,0)=3.6 across E_g=2.0 -> ε(+1/0)=0.80, ε(0/-1)=1.60 eV)
+    const muMo0 = -1924.800, muS0 = -286.300;
+    const hostDHfFu = -2.70;
+    const hostCounts = { Mo: 16, S: 32 };
+    const ePrist = 16 * (muMo0 + 2 * muS0 + hostDHfFu);
+    S.pristines.push({
+      id: S.nextId++,
+      name: "Pristine_MoS2_4x4",
+      folder: "MoS2_Charged_Pristine",
+      formula: "Mo16S32",
+      counts: { ...hostCounts },
+      totalAtoms: 48,
+      cellVolumeA3: 2480.0,
+      areaAbA2: 138.0,
+      is2DSlab: true,
+      energyEv: ePrist, corrEv: ePrist, zeroKEv: ePrist, freeEv: ePrist,
+      xcCode: "PBE", cutoffEv: 600, speciesPots: { Mo: "Mo_00PBE.usp", S: "S_00PBE.usp" },
+      chargeQ: 0, efieldVec: [0, 0, 0], paramVal: null, paramSource: "name", converged: true,
+      isDemo: true, source: "Demo (Charged Defects & CTL Benchmark)"
+    });
+    S.elementRefs = {
+      Mo: { mu0: muMo0, slopeA: 1.0, constB: 0.0, minMu: -2.70, maxMu: 0.0, sourceKind: "demo", source: "BCC Mo (CASTEP)" },
+      S:  { mu0: muS0,  slopeA: -0.5, constB: -1.35, minMu: -1.35, maxMu: 0.0, sourceKind: "demo", source: "α-S8 / S2 Gas" }
+    };
+    const chargedDefs = [
+      // Exact benchmark amphoteric defect V_X: ε(+1/0) = 0.80 eV, ε(0/-1) = 1.60 eV across E_g = 2.00 eV!
+      { label: "V_X+1", base: "V_X", delta: { S: -1 }, q: +1, ef0MoRich: 1.20, dV: 0.00, eCorr: 0.14, color: "#1d4ed8", dash: [] },
+      { label: "V_X^0", base: "V_X", delta: { S: -1 }, q:  0, ef0MoRich: 2.00, dV: 0.00, eCorr: 0.00, color: "#1d4ed8", dash: [] },
+      { label: "V_X-1", base: "V_X", delta: { S: -1 }, q: -1, ef0MoRich: 3.60, dV: 0.00, eCorr: 0.14, color: "#1d4ed8", dash: [] },
+      // Sulfur vacancy V_S (shallow donor + deep acceptor)
+      { label: "V_S+1", base: "V_S", delta: { S: -1 }, q: +1, ef0MoRich: 0.65, dV: 0.02, eCorr: 0.12, color: "#0f766e", dash: [] },
+      { label: "V_S^0", base: "V_S", delta: { S: -1 }, q:  0, ef0MoRich: 1.00, dV: 0.00, eCorr: 0.00, color: "#0f766e", dash: [] },
+      { label: "V_S-1", base: "V_S", delta: { S: -1 }, q: -1, ef0MoRich: 2.85, dV: -0.02, eCorr: 0.12, color: "#0f766e", dash: [] },
+      // Molybdenum vacancy V_Mo (deep multi-acceptor 0/-1/-2)
+      { label: "V_Mo^0", base: "V_Mo", delta: { Mo: -1 }, q:  0, ef0MoRich: 4.10, dV: 0.00, eCorr: 0.00, color: "#dc2626", dash: [] },
+      { label: "V_Mo-1", base: "V_Mo", delta: { Mo: -1 }, q: -1, ef0MoRich: 4.75, dV: 0.00, eCorr: 0.15, color: "#dc2626", dash: [] },
+      { label: "V_Mo-2", base: "V_Mo", delta: { Mo: -1 }, q: -2, ef0MoRich: 6.10, dV: 0.00, eCorr: 0.56, color: "#dc2626", dash: [] },
+      // Isolated antisite Mo_S^0 & bound defect complex (V_S + Mo_S -> V_S-Mo_S with E_b = 1.00 + 2.95 - 3.33 = +0.62 eV!)
+      { label: "Mo_S^0",     base: "Mo_S",     delta: { Mo: +1, S: -1 }, q: 0, ef0MoRich: 2.95, dV: 0.00, eCorr: 0.00, color: "#7c3aed", dash: [8, 4] },
+      { label: "V_S-Mo_S^0", base: "V_S-Mo_S", delta: { Mo: +1, S: -2 }, q: 0, ef0MoRich: 3.33, dV: 0.00, eCorr: 0.00, color: "#b45309", dash: [10, 3, 2, 3] }
+    ];
+    let idVs0 = null, idMoS0 = null, idComplex = null;
+    chargedDefs.forEach(item => {
+      const counts = { ...hostCounts };
+      let muSumMoRich = 0;
+      Object.entries(item.delta).forEach(([el, dn]) => {
+        counts[el] = (counts[el] || 0) + dn;
+        const ref = S.elementRefs[el];
+        muSumMoRich += dn * (ref.mu0 + ref.constB);
+      });
+      // E_f(q, E_F=0) = E_def - E_prist - Σ Δn_i μ_i + q*(VBM + dV) + eCorr  =>  E_def = E_prist + ef0 + Σ Δn_i μ_i - q*dV - eCorr
+      const eDef = ePrist + item.ef0MoRich + muSumMoRich - item.q * item.dV - item.eCorr;
+      const cid = S.nextId++;
+      if (item.label === "V_S^0") idVs0 = cid;
+      if (item.label === "Mo_S^0") idMoS0 = cid;
+      if (item.label === "V_S-Mo_S^0") idComplex = cid;
+      S.cases.push({
+        id: cid,
+        name: item.label,
+        defectLabel: item.label,
+        defaultLabel: item.label,
+        baseDefect: item.base,
+        folder: `MoS2_Charged/${item.label}`,
+        formula: _feCountsToFormula(counts),
+        counts,
+        totalAtoms: Object.values(counts).reduce((a, b) => a + b, 0),
+        cellVolumeA3: 2480.0,
+        deltaN: { ...item.delta },
+        energyEv: eDef, corrEv: eDef, zeroKEv: eDef, freeEv: eDef,
+        xcCode: "PBE", cutoffEv: 600, speciesPots: { Mo: "Mo_00PBE.usp", S: "S_00PBE.usp" },
+        chargeQ: item.q, dVAlign: item.dV, eCorrQ: item.eCorr, degeneracy: 1,
+        efieldVec: [0, 0, 0], paramVal: null, paramSource: "name", converged: true,
+        checked: true, color: item.color, dash: item.dash, width: 2.2,
+        vbmEv: 0, egapEv: 2.00,
+        isDemo: true, source: "Demo (Charged Defects & CTLs)"
+      });
+    });
+    S.hostEgapEv = 2.00;
+    S.hostVbmEv = 0.00;
+    S.fermiEv = 1.00;
+    S.tempK = 1000;
+    S.concDimMode = "2d";
+    S.concNSite = 1e15;
+    S.concPlotMode = "arrhenius_T";
+    S.useChargeNeutrality = true;
+    S.bindingAId = idVs0;
+    S.bindingBId = idMoS0;
+    S.bindingComplexId = idComplex;
+    S.axisElement = "Mo";
+    S.muMin = -2.70;
+    S.muMax = 0.00;
+    S.leftLabel = "S-rich";
+    S.rightLabel = "Mo-rich";
+    S.showBoundLine = false;
+    S.clipAtBound = false;
+    S.activeDemo = "charged_ctl";
+    S.tab5Mode = "ctl";
+    S.activeView = "field_sweep";
+    _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+    renderFormationEnergyAll();
+    if (typeof showToast === "function") showToast("Loaded Charged Defects, CTLs ε(q₁/q₂), Complex Binding E_b & Charge Neutrality Benchmark!", "success");
+    return;
+  }
 
   if (mode === "mos2_binary") {
     // 2H-MoS2 Binary Thermodynamic Benchmark (ΔH_f = -2.70 eV/f.u. -> Mo-rich: Δμ_Mo=0, Δμ_S=-1.35; S-rich: Δμ_S=0, Δμ_Mo=-2.70)
@@ -1477,11 +1637,39 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
   }
 
   // Recompute Δn_i, Std ZN & Paper Eq.[1] formation energies, slopes & concentrations for all cases
+  const phys = window.FE_PHYSICS_ENGINE || null;
   const kB_eVK = 8.617333262e-5;
   const T = Math.max(1, Number(S.tempK) || 1000);
   const Ef = Number(S.fermiEv) || 0;
+  const hostVbm = Number(S.hostVbmEv) || 0;
+  const hostEgap = Math.max(0.1, Number(S.hostEgapEv) || (refP?.parsedEgapEv) || (S.cases[0]?.egapEv) || 2.0);
+  S.hostEgapEv = hostEgap;
   const muMid = 0.5 * (S.muMin + S.muMax);
   const useEq1 = S.formulaMode === "eq1_paper";
+
+  // Apply optional NIST-JANAF gas-phase chemical potential correction Δμ_gas(T, p) per gas species
+  const pAtm = Math.max(1e-18, Number(S.gasPressureAtm) || 1.0);
+  els.forEach(el => {
+    const ref = S.elementRefs[el];
+    if (!ref) return;
+    if (S.gasTempCorrEnabled && phys && phys.isGasElement(el)) {
+      const sh = phys.computeGasChemPotShift(el, T, pAtm);
+      ref.gasShiftEv = sh ? sh.dMuTotalPerAtomEv : 0;
+      ref.gasInfo = sh;
+    } else {
+      ref.gasShiftEv = 0;
+      ref.gasInfo = null;
+    }
+  });
+
+  // Determine active concentration dimensionality (2D cm^-2 vs 3D cm^-3) & N_site
+  const is2DConc = S.concDimMode === "2d"
+    ? true
+    : (S.concDimMode === "3d" ? false : (refP ? refP.is2DSlab !== false : true));
+  const defaultNSite = is2DConc ? 1e15 : 1e22;
+  const nSiteEff = (Number.isFinite(Number(S.concNSite)) && Number(S.concNSite) > 0) ? Number(S.concNSite) : defaultNSite;
+  const gDegEff = Math.max(1e-4, Number(S.concDegeneracy) || 1);
+  const dSvibEff = Number(S.concDSvibKb) || 0;
 
   let bestPhysMin = Infinity, bestDispVal = null, bestCaseLabel = "—", bestCond = "—", bestCaseObj = null;
   let hasFieldSweep = false;
@@ -1530,24 +1718,31 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     }
     c.xStart = Math.min(S.muMax, curveStart);
 
-    // Physical Std DFT (Zhang-Northrup): E_f = E_doped - N_sc*E_pure - sum(Δn_i * μ_i) + q*(E_VBM + E_F) + E_corr
-    // Paper Eq. [1]:                     E_def = N_sc*E_pure - E_doped + sum(Δn_i * μ_i) [- q*(E_VBM + E_F) - E_corr]
+    // Physical Std DFT (Zhang-Northrup):
+    //   E_f(X^q) = E_tot(X^q) - N_sc*E_tot(host) - Σ Δn_i (μ_i^0 + Δμ_gas + Δμ_i) + q*(E_VBM + E_F + ΔV_align) + E_corr
     let efStdIntercept = null, efStdSlopeX = 0;
     let efEq1Intercept = null, efEq1SlopeX = 0;
     let efStdBaseAtMu0 = null;
+    let efStdAtEf0Base = null;
+    const qVal = Number(c.chargeQ) || 0;
+    const dVVal = Number(c.dVAlign) || 0;
+    const eCorrVal = Number(c.eCorrQ) || 0;
     if (Number.isFinite(eDefObj.val) && Number.isFinite(scaledPristE)) {
       let sumMu0AndB = 0;
       let sumMu0Only = 0;
       Object.entries(deltaN).forEach(([el, dn]) => {
         const ref = S.elementRefs[el];
         if (ref) {
-          sumMu0Only += dn * ref.mu0;
-          sumMu0AndB += dn * (ref.mu0 + (ref.constB || 0));
+          const effMu0 = (ref.mu0 || 0) + (ref.gasShiftEv || 0);
+          sumMu0Only += dn * effMu0;
+          sumMu0AndB += dn * (effMu0 + (ref.constB || 0));
           efStdSlopeX -= dn * (ref.slopeA || 0);
           efEq1SlopeX += dn * (ref.slopeA || 0);
         }
       });
-      const qTerm = (c.chargeQ || 0) * ((c.vbmEv || 0) + Ef) + (c.eCorrQ || 0);
+      const qTermEf0 = qVal * (hostVbm + dVVal) + eCorrVal;
+      const qTerm = qTermEf0 + qVal * Ef;
+      efStdAtEf0Base = eDefObj.val - scaledPristE - sumMu0Only + qTermEf0;
       efStdBaseAtMu0 = eDefObj.val - scaledPristE - sumMu0Only + qTerm;
       efStdIntercept = eDefObj.val - scaledPristE - sumMu0AndB + qTerm;
       efEq1Intercept = scaledPristE - eDefObj.val + sumMu0AndB - qTerm;
@@ -1556,6 +1751,21 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     c.eDefVal = eDefObj.val;
     c.eDefKind = eDefObj.kind;
     c.ePristVal = scaledPristE;
+
+    // Evaluate at E_F = 0 (for Charged Defect CTL Lower-Envelope & Charge Neutrality!)
+    c.evalStdAtEf0ForDmuMap = (dmuMap) => {
+      if (!Number.isFinite(efStdAtEf0Base)) return null;
+      let shift = 0;
+      Object.entries(deltaN).forEach(([el, dn]) => {
+        const dv = dmuMap && Number.isFinite(dmuMap[el]) ? dmuMap[el] : 0;
+        shift -= dn * dv;
+      });
+      return efStdAtEf0Base + shift;
+    };
+    c.evalStdAtEf0ForMuX = (x) => {
+      if (!Number.isFinite(efStdIntercept)) return null;
+      return (efStdIntercept - qVal * Ef) + efStdSlopeX * x;
+    };
 
     // Arbitrary Δμ vector evaluator (used by Tab 2 Stability Polygon click-to-select & dynamic vertex columns!)
     c.evalStdAtDmuMap = (dmuMap) => {
@@ -1599,7 +1809,20 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
     if (Number.isFinite(c.efStdAtRight)) physCands.push({ v: c.efStdAtRight, disp: c.efAtRight, cond: S.rightLabel });
     const minPhysObj = physCands.length ? physCands.reduce((a, b) => (b.v < a.v ? b : a)) : { v: null, disp: null, cond: "—" };
     c.efStdMin = minPhysObj.v;
-    c.concMaxCm2 = (Number.isFinite(c.efStdMin) && c.efStdMin < 30) ? (1e15 * Math.exp(-Math.max(-2, c.efStdMin) / (kB_eVK * T))) : 0;
+    if (phys) {
+      const cObj = phys.computeDefectConcentration(c.efStdMin, T, {
+        nSite: nSiteEff,
+        degeneracy: (c.degeneracy || gDegEff),
+        dSvib_kB: dSvibEff
+      });
+      c.concVal = cObj.conc;
+      c.concLog10 = cObj.log10c;
+      c.concMaxCm2 = cObj.conc;
+    } else {
+      c.concVal = (Number.isFinite(c.efStdMin) && c.efStdMin < 30) ? (nSiteEff * Math.exp(-c.efStdMin / (kB_eVK * T))) : 0;
+      c.concLog10 = c.concVal > 0 ? Math.log10(c.concVal) : -Infinity;
+      c.concMaxCm2 = c.concVal;
+    }
 
     if (c.checked && Number.isFinite(c.efStdMin) && c.efStdMin < bestPhysMin) {
       bestPhysMin = c.efStdMin;
@@ -1613,6 +1836,77 @@ function _feNormalizeElementRefsAndThermodynamics(opts = {}) {
       if (c.paramSource === "EXTERNAL_EFIELD" || uniqParams.size >= 2) hasFieldSweep = true;
     }
   });
+
+  // Phase 2 Solvers: Charged Defect CTL Lower-Envelope, Defect Complex Binding E_b, Arrhenius c(T) & Self-Consistent Charge Neutrality!
+  if (phys && S.cases.length) {
+    const dynRegs = window.FE_PRO_PLOTS ? window.FE_PRO_PLOTS.getDynamicRegimes(S) : [];
+    const actReg = dynRegs.find(r => r.key === S.selectedRegimeKey) || dynRegs[dynRegs.length - 1] || null;
+    const evalEf0AtActiveRegime = (c) => {
+      if (actReg && actReg.dmu && typeof c.evalStdAtEf0ForDmuMap === "function") return c.evalStdAtEf0ForDmuMap(actReg.dmu);
+      if (actReg && Number.isFinite(actReg.muX) && typeof c.evalStdAtEf0ForMuX === "function") return c.evalStdAtEf0ForMuX(Math.max(c.xStart, actReg.muX));
+      return typeof c.evalStdAtEf0ForMuX === "function" ? c.evalStdAtEf0ForMuX(S.muMax) : null;
+    };
+    const evalStdAtActiveRegime = (c) => {
+      if (actReg && typeof actReg.evalStd === "function") {
+        const v = actReg.evalStd(c);
+        if (Number.isFinite(v)) return v;
+      }
+      return c.efStdAtRight;
+    };
+
+    // 1) Charged Defect Lower-Envelope & CTLs
+    S.ctlResult = phys.solveAllChargedDefectFamilies(S.cases, {
+      eGap: hostEgap,
+      evalAtEf0: evalEf0AtActiveRegime
+    });
+
+    // 2) Defect Complex Binding Energy E_b = E_f(A) + E_f(B) - E_f(AB)
+    const cA = S.cases.find(x => x.id === S.bindingAId);
+    const cB = S.cases.find(x => x.id === S.bindingBId);
+    const cAB = S.cases.find(x => x.id === S.bindingComplexId);
+    S.bindingResult = (cA && cB && cAB)
+      ? phys.computeComplexBindingEnergy(cA, cB, cAB, evalStdAtActiveRegime)
+      : null;
+
+    // 3) Self-Consistent Charge Neutrality & Arrhenius Temperature Sweep c(T)
+    const activeCases = S.cases.filter(c => c.checked && Number.isFinite(evalStdAtActiveRegime(c)));
+    const stateListForNeutrality = activeCases.map(c => ({
+      label: c.defectLabel,
+      baseName: c.baseDefect || phys.extractBaseDefectName(c.defectLabel),
+      q: Math.round(Number(c.chargeQ) || 0),
+      efAtEf0: evalEf0AtActiveRegime(c),
+      efVal: evalStdAtActiveRegime(c),
+      degeneracy: c.degeneracy || gDegEff,
+      color: c.color,
+      dash: c.dash
+    }));
+    const neutOpts = {
+      eGap: hostEgap,
+      is2D: is2DConc,
+      nSite: nSiteEff,
+      degeneracy: gDegEff,
+      dSvib_kB: dSvibEff,
+      meEff: S.meEff || 0.5,
+      mhEff: S.mhEff || 0.5,
+      tMin: S.concTMin || 300,
+      tMax: S.concTMax || 1500
+    };
+    if (S.ctlResult.hasChargedStates) {
+      S.neutralityResult = phys.solveChargeNeutrality(stateListForNeutrality, T, neutOpts);
+    } else {
+      S.neutralityResult = null;
+    }
+    S.arrheniusResult = phys.solveArrheniusTemperatureSweep(stateListForNeutrality, {
+      ...neutOpts,
+      useNeutrality: Boolean(S.useChargeNeutrality && S.ctlResult.hasChargedStates),
+      hasChargedStates: S.ctlResult.hasChargedStates
+    });
+  } else {
+    S.ctlResult = null;
+    S.bindingResult = null;
+    S.neutralityResult = null;
+    S.arrheniusResult = null;
+  }
 
   // Rank checked structures cleanly by physical thermodynamic stability (#1 Most Stable = lowest energy)
   const rankable = S.cases
@@ -1801,6 +2095,7 @@ function _feSetView(viewKey) {
   });
   _feRenderViewSubbar();
   _feDrawMainCanvas();
+  _feRenderPhase2ThermoPanel();
 }
 window.setFeStudioView = _feSetView;
 
@@ -1809,25 +2104,44 @@ function _feRenderViewSubbar() {
   const bar = document.getElementById("fe-view-subbar");
   if (!bar) return;
   const hasData = S.cases.length > 0 || S.pristines.length > 0;
-  if (!hasData || (S.activeView !== "stab_profile" && S.activeView !== "stability_poly")) {
+  if (!hasData || S.activeView === "chem_pot") {
     bar.style.display = "none";
     bar.innerHTML = "";
     return;
   }
 
+  const regimes = window.FE_PRO_PLOTS ? window.FE_PRO_PLOTS.getDynamicRegimes(S) : [];
+  const curRegKey = regimes.some(r => r.key === S.selectedRegimeKey)
+    ? S.selectedRegimeKey
+    : (regimes.length ? regimes[regimes.length - 1].key : "right");
+  S.selectedRegimeKey = curRegKey;
+
+  if (S.activeView === "rich_poor") {
+    if (!S.bindingResult) {
+      bar.style.display = "none";
+      bar.innerHTML = "";
+      return;
+    }
+    bar.style.display = "flex";
+    bar.innerHTML = `
+      <div class="fe-subbar-group">
+        <label style="display:inline-flex; align-items:center; gap:5px; font-weight:600; cursor:pointer;">
+          <input type="checkbox" ${S.showBindingInset ? "checked" : ""} onchange="toggleFeBindingInset(this.checked)" />
+          <span>Show Defect Complex Binding Energy (E<sub>b</sub> = ${_feFmtSigned(S.bindingResult.ebEv, 3)} eV) Inset</span>
+        </label>
+      </div>
+    `;
+    return;
+  }
+
   if (S.activeView === "stab_profile") {
-    const regimes = window.FE_PRO_PLOTS ? window.FE_PRO_PLOTS.getDynamicRegimes(S) : [];
-    const curKey = regimes.some(r => r.key === S.selectedRegimeKey)
-      ? S.selectedRegimeKey
-      : (regimes.length ? regimes[regimes.length - 1].key : "right");
-    S.selectedRegimeKey = curKey;
     bar.style.display = "flex";
     bar.innerHTML = `
       <div class="fe-subbar-group">
         <label style="font-weight:700; color:#5e5449;" for="fe-subbar-regime">Regime for E<sub>f</sub> panel:</label>
         <select id="fe-subbar-regime" class="castep-input" style="width:auto; min-width:140px; padding:2px 8px; font-size:11.5px; font-weight:700;"
           onchange="onFeSubbarRegimeChange(this.value)">
-          ${regimes.map(r => `<option value="${_feEsc(r.key)}" ${r.key === curKey ? "selected" : ""}>${_feEsc(r.label)}${Number.isFinite(r.muX) ? ` (Δμ_${_feEsc(S.axisElement)}=${r.muX.toFixed(2)} eV)` : ""}</option>`).join("")}
+          ${regimes.map(r => `<option value="${_feEsc(r.key)}" ${r.key === curRegKey ? "selected" : ""}>${_feEsc(r.label)}${Number.isFinite(r.muX) ? ` (Δμ_${_feEsc(S.axisElement)}=${r.muX.toFixed(2)} eV)` : ""}</option>`).join("")}
         </select>
       </div>
       <div class="fe-subbar-group">
@@ -1876,14 +2190,168 @@ function _feRenderViewSubbar() {
       ${sliceHtml}
       <div class="fe-subbar-group">${selChip}</div>
     `;
+    return;
+  }
+
+  if (S.activeView === "field_sweep") {
+    const fieldCount = S.cases.filter(c => c.checked && Number.isFinite(c.paramVal) && (c.paramSource === "EXTERNAL_EFIELD" || S.summary?.hasFieldSweep)).length;
+    const isEfield = S.tab5Mode === "efield" || (S.tab5Mode === "auto" && fieldCount >= 2 && !S.ctlResult?.hasChargedStates);
+    bar.style.display = "flex";
+    bar.innerHTML = `
+      <div class="fe-subbar-group">
+        <button type="button" class="pd-sort-btn ${!isEfield ? "active" : ""}" onclick="setFeTab5Mode('ctl')">🔋 Charged Defects &amp; CTLs (E<sub>F</sub>)</button>
+        <button type="button" class="pd-sort-btn ${isEfield ? "active" : ""}" onclick="setFeTab5Mode('efield')">⚡ Electric-Field Sweep (E<sub>z</sub>)</button>
+      </div>
+      <div class="fe-subbar-group">
+        <label style="font-weight:700; color:#5e5449;">Regime:</label>
+        <select class="castep-input" style="width:auto; min-width:120px; padding:2px 8px; font-size:11.5px; font-weight:700;" onchange="onFeSubbarRegimeChange(this.value)">
+          ${regimes.map(r => `<option value="${_feEsc(r.key)}" ${r.key === curRegKey ? "selected" : ""}>${_feEsc(r.label)}</option>`).join("")}
+        </select>
+        ${!isEfield ? `
+          <label style="font-weight:600; color:#5e5449;">E<sub>g</sub>:</label>
+          <input type="number" class="fe-inline-num" value="${Number(S.hostEgapEv || 2.0).toFixed(2)}" min="0.1" max="12" step="0.05" onchange="onFeBandParamsChange('egap', this.value)" />
+          <label style="font-weight:600; color:#5e5449;">VBM:</label>
+          <input type="number" class="fe-inline-num" value="${Number(S.hostVbmEv || 0).toFixed(2)}" step="0.05" onchange="onFeBandParamsChange('vbm', this.value)" />
+        ` : `
+          <label style="display:inline-flex; align-items:center; gap:4px; font-weight:600; cursor:pointer;">
+            <input type="checkbox" ${S.showFieldDelta ? "checked" : ""} onchange="toggleFeFieldDeltaInline(this.checked)" />
+            <span>ΔE<sub>f</sub>(E<sub>z</sub>) = E<sub>f</sub>(E<sub>z</sub>) − E<sub>f</sub>(0)</span>
+          </label>
+        `}
+      </div>
+    `;
+    return;
+  }
+
+  if (S.activeView === "conc_temp") {
+    const is2D = !(S.concDimMode === "3d" || (S.concDimMode !== "2d" && S.pristines[0]?.is2DSlab === false));
+    const nSiteShow = (Number.isFinite(Number(S.concNSite)) && Number(S.concNSite) > 0) ? Number(S.concNSite) : (is2D ? 1e15 : 1e22);
+    const m = S.concPlotMode || "arrhenius_T";
+    bar.style.display = "flex";
+    bar.innerHTML = `
+      <div class="fe-subbar-group">
+        <button type="button" class="pd-sort-btn ${m === "arrhenius_T" ? "active" : ""}" onclick="setFeConcPlotMode('arrhenius_T')">🌡️ Arrhenius vs T</button>
+        <button type="button" class="pd-sort-btn ${m === "arrhenius_invT" ? "active" : ""}" onclick="setFeConcPlotMode('arrhenius_invT')">📉 Arrhenius vs 1000/T</button>
+        <button type="button" class="pd-sort-btn ${m === "conc_muX" ? "active" : ""}" onclick="setFeConcPlotMode('conc_muX')">⚗️ c(T) vs Δμ<sub>${_feEsc(S.axisElement)}</sub></button>
+      </div>
+      <div class="fe-subbar-group">
+        <select class="castep-input" style="width:auto; min-width:96px; padding:2px 6px; font-size:11px; font-weight:700;" onchange="onFeConcParamsChange('dim', this.value)" title="2D Slab (cm^-2) vs 3D Bulk (cm^-3)">
+          <option value="auto" ${S.concDimMode === "auto" ? "selected" : ""}>Auto (${is2D ? "2D cm⁻²" : "3D cm⁻³"})</option>
+          <option value="2d" ${S.concDimMode === "2d" ? "selected" : ""}>2D Slab (cm⁻²)</option>
+          <option value="3d" ${S.concDimMode === "3d" ? "selected" : ""}>3D Bulk (cm⁻³)</option>
+        </select>
+        <label style="font-weight:600; color:#5e5449;">N<sub>site</sub>:</label>
+        <input type="text" class="fe-inline-num" style="width:68px;" value="${nSiteShow.toExponential(0)}" onchange="onFeConcParamsChange('nsite', this.value)" title="Site density (e.g. 1e15 or 1e22)" />
+        <label style="font-weight:600; color:#5e5449;">g<sub>D</sub>:</label>
+        <input type="number" class="fe-inline-num" style="width:44px;" value="${Number(S.concDegeneracy || 1)}" min="0.5" max="24" step="1" onchange="onFeConcParamsChange('deg', this.value)" />
+        <label style="font-weight:600; color:#5e5449;">ΔS<sub>vib</sub>/k<sub>B</sub>:</label>
+        <input type="number" class="fe-inline-num" style="width:48px;" value="${Number(S.concDSvibKb || 0)}" min="-20" max="20" step="0.5" onchange="onFeConcParamsChange('svib', this.value)" />
+        <label style="display:inline-flex; align-items:center; gap:4px; font-weight:700; color:#0f766e; cursor:pointer;" title="Solve self-consistent charge neutrality p(E_F) - n(E_F) + Σ q c_{D^q}(E_F) = 0">
+          <input type="checkbox" ${S.useChargeNeutrality ? "checked" : ""} ${!S.ctlResult?.hasChargedStates ? "disabled" : ""} onchange="onFeConcParamsChange('neut', this.checked)" />
+          <span>Self-Consistent E<sub>F</sub>(T)</span>
+        </label>
+      </div>
+    `;
   }
 }
 
 function onFeSubbarRegimeChange(key) {
   window.FE_STUDIO_STATE.selectedRegimeKey = key;
-  _feDrawMainCanvas();
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
 }
 window.onFeSubbarRegimeChange = onFeSubbarRegimeChange;
+
+function toggleFeBindingInset(flag) {
+  window.FE_STUDIO_STATE.showBindingInset = Boolean(flag);
+  _feDrawMainCanvas();
+}
+window.toggleFeBindingInset = toggleFeBindingInset;
+
+function setFeTab5Mode(mode) {
+  window.FE_STUDIO_STATE.tab5Mode = mode || "auto";
+  _feRenderViewSubbar();
+  _feDrawMainCanvas();
+}
+window.setFeTab5Mode = setFeTab5Mode;
+
+function onFeBandParamsChange(which, val) {
+  const n = parseFloat(val);
+  if (!Number.isFinite(n)) return;
+  const S = window.FE_STUDIO_STATE;
+  if (which === "egap") S.hostEgapEv = Math.max(0.1, n);
+  else if (which === "vbm") S.hostVbmEv = n;
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window.onFeBandParamsChange = onFeBandParamsChange;
+
+function toggleFeFieldDeltaInline(flag) {
+  window.FE_STUDIO_STATE.showFieldDelta = Boolean(flag);
+  _feSyncControlsFromState();
+  _feDrawMainCanvas();
+}
+window.toggleFeFieldDeltaInline = toggleFeFieldDeltaInline;
+
+function setFeConcPlotMode(mode) {
+  window.FE_STUDIO_STATE.concPlotMode = mode || "arrhenius_T";
+  _feRenderViewSubbar();
+  _feDrawMainCanvas();
+}
+window.setFeConcPlotMode = setFeConcPlotMode;
+
+function onFeConcParamsChange(field, val) {
+  const S = window.FE_STUDIO_STATE;
+  if (field === "dim") {
+    S.concDimMode = val || "auto";
+    S.concNSite = null; // reset to clean 2D/3D default when switching dimensionality
+  } else if (field === "nsite") {
+    const n = parseFloat(val);
+    S.concNSite = (Number.isFinite(n) && n > 0) ? n : null;
+  } else if (field === "deg") {
+    const n = parseFloat(val);
+    if (Number.isFinite(n) && n > 0) S.concDegeneracy = n;
+  } else if (field === "svib") {
+    const n = parseFloat(val);
+    if (Number.isFinite(n)) S.concDSvibKb = n;
+  } else if (field === "neut") {
+    S.useChargeNeutrality = Boolean(val);
+  } else if (field === "me") {
+    const n = parseFloat(val);
+    if (Number.isFinite(n) && n > 0.01) S.meEff = n;
+  } else if (field === "mh") {
+    const n = parseFloat(val);
+    if (Number.isFinite(n) && n > 0.01) S.mhEff = n;
+  }
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window.onFeConcParamsChange = onFeConcParamsChange;
+
+function updateFeCaseChargeCorrection(id, field, rawVal) {
+  const S = window.FE_STUDIO_STATE;
+  const c = S.cases.find(x => x.id === id);
+  const n = parseFloat(rawVal);
+  if (!c || !Number.isFinite(n)) return;
+  if (field === "q") c.chargeQ = Math.round(n);
+  else if (field === "dV") c.dVAlign = n;
+  else if (field === "eCorr") c.eCorrQ = n;
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window.updateFeCaseChargeCorrection = updateFeCaseChargeCorrection;
+
+function onFeBindingSelectionChange(which, val) {
+  const S = window.FE_STUDIO_STATE;
+  const id = parseInt(val, 10);
+  const cleanId = Number.isFinite(id) ? id : null;
+  if (which === "A") S.bindingAId = cleanId;
+  else if (which === "B") S.bindingBId = cleanId;
+  else if (which === "AB") S.bindingComplexId = cleanId;
+  _feNormalizeElementRefsAndThermodynamics({ preserveCustomSlopes: true });
+  renderFormationEnergyAll();
+}
+window.onFeBindingSelectionChange = onFeBindingSelectionChange;
 
 function toggleFeFinalERelative(flag) {
   window.FE_STUDIO_STATE.finalERelativeMode = Boolean(flag);
@@ -2151,6 +2619,10 @@ function onFeControlChange() {
   S.rightLabel = gVal("fe-right-label", S.rightLabel);
   S.tempK = Math.max(10, gNum("fe-temp-input", S.tempK));
   S.fermiEv = gNum("fe-fermi-input", S.fermiEv);
+  S.hostEgapEv = Math.max(0.1, gNum("fe-egap-input", S.hostEgapEv || 2.0));
+  S.hostVbmEv = gNum("fe-vbm-input", S.hostVbmEv || 0.0);
+  S.gasTempCorrEnabled = gChk("fe-gas-tp-toggle", S.gasTempCorrEnabled);
+  S.gasPressureAtm = Math.max(1e-18, gNum("fe-gas-pressure", S.gasPressureAtm || 1.0));
   S.showBoundLine = gChk("fe-show-bound", S.showBoundLine);
   S.clipAtBound = gChk("fe-clip-at-bound", S.clipAtBound);
   S.legendOutside = gChk("fe-legend-outside", S.legendOutside);
@@ -2231,6 +2703,10 @@ function _feSyncControlsFromState() {
   setV("fe-right-label", S.rightLabel);
   setV("fe-temp-input", S.tempK);
   setV("fe-fermi-input", S.fermiEv);
+  setV("fe-egap-input", Number(S.hostEgapEv || 2.0).toFixed(2));
+  setV("fe-vbm-input", Number(S.hostVbmEv || 0.0).toFixed(2));
+  setC("fe-gas-tp-toggle", S.gasTempCorrEnabled);
+  setV("fe-gas-pressure", S.gasPressureAtm || 1.0);
   setC("fe-show-bound", S.showBoundLine);
   setC("fe-clip-at-bound", S.clipAtBound);
   setC("fe-legend-outside", S.legendOutside);
@@ -2440,6 +2916,14 @@ function _feDrawMainCanvas(targetCanvas = null, dprOverride = null) {
     canvas._fePlotMeta = out.plotMeta;
   } else if (S.activeView === "rich_poor" && window.FE_PRO_PLOTS) {
     const out = window.FE_PRO_PLOTS.drawTab4RichPoor(ctx, S, st, active, vp, plotDims, plotHelpers);
+    panels.push(...out.panels);
+    canvas._fePlotMeta = out.plotMeta;
+  } else if (S.activeView === "field_sweep" && window.FE_PRO_PLOTS && typeof window.FE_PRO_PLOTS.drawTab5FermiOrField === "function") {
+    const out = window.FE_PRO_PLOTS.drawTab5FermiOrField(ctx, S, st, active, vp, plotDims, plotHelpers);
+    panels.push(...out.panels);
+    canvas._fePlotMeta = out.plotMeta;
+  } else if (S.activeView === "conc_temp" && window.FE_PRO_PLOTS && typeof window.FE_PRO_PLOTS.drawTab6ConcTemp === "function") {
+    const out = window.FE_PRO_PLOTS.drawTab6ConcTemp(ctx, S, st, active, vp, plotDims, plotHelpers);
     panels.push(...out.panels);
     canvas._fePlotMeta = out.plotMeta;
   } else if (S.activeView === "chem_pot") {
@@ -3018,7 +3502,20 @@ function _feHandleCanvasHover(ev) {
   const xVal = g.xLo + ((mx - g.px) / Math.max(1, g.pw)) * (g.xHi - g.xLo);
   const yVal = g.yHi - ((my - g.py) / Math.max(1, g.ph)) * (g.yHi - g.yLo);
 
-  if (meta.view === "chem_pot") {
+  if (meta.view === "field_sweep" && meta.subMode === "ctl" && meta.families) {
+    const efCur = Math.max(0, Math.min(meta.eGap, xVal));
+    const items = meta.families.slice(0, 5).map(f => {
+      const m = f.evalMin(efCur);
+      const qStr = m.q > 0 ? `+${m.q}` : `${m.q}`;
+      return `<span style="color:${f.color}; font-weight:700;">${_feFormatDefectHtml(f.baseName)}<sup>${qStr}</sup></span>: <strong>${_feFmtFixed(m.ef, 2)}</strong>`;
+    }).join(" &nbsp;·&nbsp; ");
+    rd.innerHTML = `E<sub>F</sub> − E<sub>VBM</sub> = <strong>${_feFmtFixed(efCur, 3)} eV</strong> &nbsp;|&nbsp; Lower Envelope E<sub>f</sub> (eV): ${items}`;
+  } else if (meta.view === "conc_temp" && meta.arr && (meta.subMode === "arrhenius_T" || meta.subMode === "arrhenius_invT")) {
+    const Tcur = meta.isInvT ? (1000 / Math.max(0.05, xVal)) : xVal;
+    const is2D = !(window.FE_STUDIO_STATE.concDimMode === "3d" || (window.FE_STUDIO_STATE.concDimMode !== "2d" && window.FE_STUDIO_STATE.pristines[0]?.is2DSlab === false));
+    const unit = is2D ? "cm⁻²" : "cm⁻³";
+    rd.innerHTML = `T = <strong>${Math.round(Tcur)} K</strong> (1000/T = ${(1000 / Math.max(1, Tcur)).toFixed(2)} K⁻¹) &nbsp;|&nbsp; log<sub>10</sub> c = <strong>${_feFmtFixed(yVal, 2)}</strong> (${unit})`;
+  } else if (meta.view === "chem_pot") {
     window.FE_STUDIO_STATE.hoverMuX = xVal;
     _feDrawMainCanvas();
     const feSym = window.FE_STUDIO_STATE.formulaMode === "eq1_paper" ? "E<sub>defect</sub>" : "E<sub>f</sub>";
@@ -3415,6 +3912,7 @@ function renderFormationEnergyAll() {
 
   _feRenderViewSubbar();
   _feDrawMainCanvas();
+  _feRenderPhase2ThermoPanel();
 
   // Table 1: Cases & Formation Energies (100% Dynamic Regime Columns — NO hardcoded MoSi2N2P2!)
   const casesBadge = document.getElementById("fe-cases-badge");
@@ -3431,7 +3929,8 @@ function renderFormationEnergyAll() {
     { key: "right", label: S.rightLabel || "Right", evalCase: (c) => c.efAtRight }
   ];
   const feSymCol = S.formulaMode === "eq1_paper" ? "E<sub>def</sub>" : "E<sub>f</sub>";
-  const concUnit = (S.pristines[0] && S.pristines[0].is2DSlab === false) ? "cm⁻³" : "cm⁻²";
+  const is2DTable = !(S.concDimMode === "3d" || (S.concDimMode !== "2d" && S.pristines[0]?.is2DSlab === false));
+  const concUnit = is2DTable ? "cm⁻²" : "cm⁻³";
 
   const thead = document.getElementById("fe-cases-thead");
   if (thead) {
@@ -3442,7 +3941,8 @@ function renderFormationEnergyAll() {
       <th style="text-transform:none;">Folder / Case</th>
       <th style="text-transform:none;">Δn<sub>i</sub></th>
       <th style="text-transform:none;">E<sub>tot</sub> (eV)</th>
-      <th style="text-transform:none;">E<sub>z</sub> / q</th>
+      <th style="text-transform:none;" title="Editable charge state q (or applied E_z)">q / E<sub>z</sub></th>
+      <th style="text-transform:none;" title="Potential alignment ΔV_align &amp; image-charge correction E_corr (eV)">ΔV / E<sub>corr</sub></th>
       ${dynRegimes.map(r => `<th style="text-transform:none;${r.isCustom ? "color:#0f766e;" : ""}">${feSymCol} (${_feEsc(r.label)})</th>`).join("")}
       <th style="text-transform:none;">c(T) (${concUnit})</th>
       <th style="width:34px; text-align:center; text-transform:none;">Del</th>
@@ -3453,10 +3953,10 @@ function renderFormationEnergyAll() {
   if (fBadge) {
     fBadge.innerHTML = S.formulaMode === "eq1_paper"
       ? `<span>E<sub>defect</sub> = E<sub>pure</sub> − E<sub>doped</sub> + ΣΔn<sub>i</sub>μ<sub>i</sub></span>`
-      : `<span>E<sub>f</sub> = E<sub>doped</sub> − N<sub>sc</sub>E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub></span>`;
+      : `<span>E<sub>f</sub> = E<sub>doped</sub> − N<sub>sc</sub>E<sub>pure</sub> − ΣΔn<sub>i</sub>μ<sub>i</sub> + q(E<sub>VBM</sub>+E<sub>F</sub>+ΔV) + E<sub>corr</sub></span>`;
   }
 
-  const totalCols = 9 + dynRegimes.length;
+  const totalCols = 10 + dynRegimes.length;
   const tb = document.getElementById("fe-cases-tbody");
   if (tb) {
     if (!S.cases.length && !S.pristines.length) {
@@ -3486,6 +3986,7 @@ function renderFormationEnergyAll() {
             <td style="font-size:11.5px; color:#64748b;">Pure (${_feFormatFormulaHtml(p.formula || "Host")})</td>
             <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(ePr) ? ePr.toFixed(4) : "—"}</td>
             <td style="font-variant-numeric:tabular-nums;">${pEz}</td>
+            <td style="font-size:11px; color:#94a3b8;">—</td>
             ${dynRegimes.map(() => `<td style="font-variant-numeric:tabular-nums; color:#64748b;">0.000</td>`).join("")}
             <td style="font-variant-numeric:tabular-nums; font-size:11.5px; color:#64748b;">—</td>
             <td style="text-align:center;"><button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="removeFePristineById(${p.id})" title="Remove">✕</button></td>
@@ -3501,6 +4002,12 @@ function renderFormationEnergyAll() {
           stabCell = `<span style="font-size:11px; color:#475569; white-space:nowrap; font-variant-numeric:tabular-nums;">#${c.stabRank} (+${_feFmtFixed(c.deltaEStab, 2)} eV)</span>`;
         }
         const scaleNote = c.hostScale > 1 ? ` <span style="font-size:10px;color:#0f766e;font-weight:700;">(${c.hostScale}×)</span>` : "";
+        const qOrEzCell = Number.isFinite(c.paramVal)
+          ? `${_feFmtSigned(c.paramVal, 2)} V/Å`
+          : `<input type="number" class="fe-inline-num" style="width:44px;" step="1" value="${Math.round(c.chargeQ || 0)}" onchange="updateFeCaseChargeCorrection(${c.id}, 'q', this.value)" title="Defect charge state q" />`;
+        const corrCell = Number.isFinite(c.paramVal)
+          ? `<span style="color:#94a3b8;">—</span>`
+          : `<span style="display:inline-flex; gap:3px; align-items:center;"><input type="number" class="fe-inline-num" style="width:46px;" step="0.01" value="${Number(c.dVAlign || 0).toFixed(2)}" onchange="updateFeCaseChargeCorrection(${c.id}, 'dV', this.value)" title="Potential alignment ΔV_align (eV)" /><input type="number" class="fe-inline-num" style="width:46px;" step="0.01" value="${Number(c.eCorrQ || 0).toFixed(2)}" onchange="updateFeCaseChargeCorrection(${c.id}, 'eCorr', this.value)" title="Image-charge / FNV correction E_corr (eV)" /></span>`;
         return `
           <tr style="${!c.checked ? "opacity:0.52;" : ""}">
             <td style="text-align:center;"><input type="checkbox" ${c.checked ? "checked" : ""} onchange="toggleFeCaseChecked(${c.id}, this.checked)" /></td>
@@ -3519,13 +4026,14 @@ function renderFormationEnergyAll() {
             <td style="font-size:11.5px; color:#475569;">${_feEsc(c.name)}${scaleNote}</td>
             <td style="font-size:11.5px; font-variant-numeric:tabular-nums; color:#334155;">${_feEsc(dnText)}</td>
             <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(c.eDefVal) ? c.eDefVal.toFixed(4) : "—"}</td>
-            <td style="font-variant-numeric:tabular-nums;">${Number.isFinite(c.paramVal) ? `${_feFmtSigned(c.paramVal, 2)} V/Å` : (c.chargeQ ? `q=${c.chargeQ > 0 ? "+" : ""}${c.chargeQ}` : "0")}</td>
+            <td style="font-variant-numeric:tabular-nums;">${qOrEzCell}</td>
+            <td style="font-variant-numeric:tabular-nums;">${corrCell}</td>
             ${dynRegimes.map((r, rIdx) => {
               const rv = r.evalCase(c);
               const col = r.isCustom ? "#0f766e" : (rIdx === dynRegimes.length - 1 ? "#1d4ed8" : (rIdx === 0 ? "#0f172a" : "#b45309"));
               return `<td style="font-variant-numeric:tabular-nums; font-weight:700; color:${col};">${Number.isFinite(rv) ? _feFmtFixed(rv, 3) : "—"}</td>`;
             }).join("")}
-            <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">${_feFmtSciHtml(c.concMaxCm2, 1)}</td>
+            <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">${_feFmtSciHtml(c.concVal ?? c.concMaxCm2, 2)}</td>
             <td style="text-align:center;"><button type="button" class="pd-side-mini-btn pd-side-mini-danger" onclick="removeFeCaseById(${c.id})" title="Remove">✕</button></td>
           </tr>
         `;
@@ -3556,7 +4064,7 @@ function renderFormationEnergyAll() {
               <div style="font-weight:700; color:#0f172a;">${_feEsc(spec.title)}</div>
               <div style="font-size:10.5px; color:#64748b;">${_feEsc(spec.spaceGroup)} • ${spec.atoms.length} at.</div>
             </td>
-            <td><input type="number" step="0.001" class="castep-input-sm" style="width:110px;" value="${Number(ref.mu0).toFixed(4)}" onchange="_feUpdateElementMu0('${_feEsc(el)}', this.value)" /></td>
+            <td><input type="number" step="0.001" class="castep-input-sm" style="width:110px;" value="${Number(ref.mu0).toFixed(4)}" onchange="_feUpdateElementMu0('${_feEsc(el)}', this.value)" />${ref.gasShiftEv ? `<div style="font-size:10px; color:#0f766e; font-weight:700;" title="NIST-JANAF gas correction at ${S.tempK} K, ${S.gasPressureAtm} atm">Δμ<sub>gas</sub>: ${_feFmtSigned(ref.gasShiftEv, 3)} eV</div>` : ""}</td>
             <td><input type="number" step="0.05" class="castep-input-sm" style="width:76px;" value="${Number(ref.slopeA || 0).toFixed(3)}" onchange="_feUpdateElementSlope('${_feEsc(el)}', 'slopeA', this.value)" /></td>
             <td><input type="number" step="0.01" class="castep-input-sm" style="width:76px;" value="${Number(ref.constB || 0).toFixed(3)}" onchange="_feUpdateElementSlope('${_feEsc(el)}', 'constB', this.value)" /></td>
             <td style="font-variant-numeric:tabular-nums; font-size:11.5px;">[${_feFmtFixed(dmuMin, 3)}, ${_feFmtFixed(dmuMax, 3)}]</td>
@@ -3740,40 +4248,131 @@ function exportFeStudioCSV() {
 window.exportFeStudioCSV = exportFeStudioCSV;
 
 function exportFeStudioXLSX() {
+  if (window.FE_EXPORT_SUITE && typeof window.FE_EXPORT_SUITE.exportFeStudioXLSXPro === "function") {
+    return window.FE_EXPORT_SUITE.exportFeStudioXLSXPro();
+  }
   const S = window.FE_STUDIO_STATE;
   if (!S.cases.length) return;
   if (typeof buildXlsxBlob !== "function") { exportFeStudioCSV(); return; }
   const tbl = _feBuildExportTables();
-  const muGrid = [];
-  for (let i = 0; i <= 50; i++) {
-    muGrid.push(S.muMin + (S.muMax - S.muMin) * (i / 50));
-  }
-  const curveHeaders = [`mu_${S.axisElement}_eV`, ...S.cases.filter(c => c.checked).map(c => `Ef_${c.defectLabel}_eV`)];
-  const curveRows = muGrid.map(x => [
-    Number(x.toFixed(4)),
-    ...S.cases.filter(c => c.checked).map(c => (x < c.xStart - 1e-4 ? "" : Number(c.evalAtMuX(x).toFixed(4))))
-  ]);
-  const refHeaders = ["Element", "Reference_Phase", "mu0_eV_per_atom", "Slope_a", "Intercept_b", "Source"];
-  const refRows = Object.entries(S.elementRefs).map(([el, r]) => [el, _feGetElementCrystalSpec(el).title, r.mu0, r.slopeA, r.constB, r.source || ""]);
-  const sheets = [
-    { name: "Formation_Energies", ...tbl },
-    { name: "Chem_Pot_Curves", headers: curveHeaders, rows: curveRows },
-    { name: "Element_Chem_Pot", headers: refHeaders, rows: refRows }
-  ];
-  if ((S.competingPhases || []).length) {
-    sheets.push({
-      name: "Competing_Phases",
-      headers: ["Formula", "Folder", "E_total_eV", "dHf_eV_per_fu", "dHf_eV_per_atom"],
-      rows: S.competingPhases.map(p => [p.formula, p.name, p.energyVal ?? "", p.dHfPerFu ?? "", p.dHfPerAtom ?? ""])
-    });
-  }
-  const blob = buildXlsxBlob(sheets);
+  const blob = buildXlsxBlob([{ name: "Formation_Energies", ...tbl }]);
   if (blob && typeof triggerBlobDownload === "function") {
     triggerBlobDownload(blob, `${S.summary?.hostFormula || "Material"}_Formation_Energy.xlsx`);
-    if (typeof showToast === "function") showToast("Exported multi-sheet Formation Energy Excel workbook!", "success");
   }
 }
 window.exportFeStudioXLSX = exportFeStudioXLSX;
+
+function _feRenderPhase2ThermoPanel() {
+  const S = window.FE_STUDIO_STATE;
+  const host = document.getElementById("fe-phase2-thermo-panel");
+  if (!host) return;
+  if (!S.cases.length) {
+    host.style.display = "none";
+    host.innerHTML = "";
+    return;
+  }
+  host.style.display = "grid";
+
+  // Card A: Charge Transition Levels ε(q1/q2)
+  const ctl = S.ctlResult;
+  const ctlRows = [];
+  (ctl?.families || []).forEach(f => {
+    f.transitions.forEach(tr => {
+      const cls = /Neg-U/i.test(tr.role) ? "is-negu" : (/Shallow/i.test(tr.role) ? "is-shallow" : "is-deep");
+      ctlRows.push(`
+        <tr>
+          <td style="font-weight:700;">${_feFormatDefectHtml(f.baseName)}</td>
+          <td style="font-variant-numeric:tabular-nums; font-weight:700;">${_feEsc(tr.pairLabel)}</td>
+          <td style="font-variant-numeric:tabular-nums; font-weight:800; color:#1d4ed8;">${tr.epsEv.toFixed(2)} eV</td>
+          <td style="font-variant-numeric:tabular-nums; color:#5e5449;">${tr.distFromCbm.toFixed(2)} eV</td>
+          <td><span class="fe-ctl-badge ${cls}">${_feEsc(tr.role)}</span></td>
+        </tr>
+      `);
+    });
+  });
+  const cardCtl = `
+    <div class="fe-phase2-card">
+      <div class="fe-phase2-hd">
+        <span>🔋 Charge Transition Levels ε(q₁/q₂)</span>
+        <span style="font-size:11px; color:#5e5449; font-weight:600;">E<sub>g</sub> = ${Number(S.hostEgapEv || 2.0).toFixed(2)} eV</span>
+      </div>
+      ${ctlRows.length ? `
+        <div style="overflow-x:auto;">
+          <table class="data-table pd-data-table" style="width:100%; font-size:11px; border-collapse:collapse;">
+            <thead><tr><th>Defect</th><th>(q₁/q₂)</th><th>ε vs VBM</th><th>E<sub>g</sub>−ε</th><th>Type</th></tr></thead>
+            <tbody>${ctlRows.join("")}</tbody>
+          </table>
+        </div>
+      ` : `<div style="color:#64748b; font-size:11.5px; line-height:1.45;">Set charge state <strong>q</strong> (+2, +1, 0, −1, −2) in the table below or click <strong>🔋 CTLs</strong> demo to compute lower envelopes &amp; exact ε(q₁/q₂).</div>`}
+    </div>
+  `;
+
+  // Card B: Defect Complex Binding Energy E_b = E_f(A) + E_f(B) - E_f(AB)
+  const optsHtml = (selId) => `<option value="">— Select —</option>` + S.cases.map(c =>
+    `<option value="${c.id}" ${c.id === selId ? "selected" : ""}>${_feEsc(c.defectLabel)}${c.chargeQ ? ` (q=${c.chargeQ > 0 ? "+" : ""}${c.chargeQ})` : ""}</option>`
+  ).join("");
+  const b = S.bindingResult;
+  const cardBind = `
+    <div class="fe-phase2-card">
+      <div class="fe-phase2-hd">
+        <span>🔗 Defect Complex Binding Energy (E<sub>b</sub>)</span>
+        <span style="font-size:11px; color:#5e5449; font-weight:600;">E<sub>b</sub> = E<sub>f</sub>(A) + E<sub>f</sub>(B) − E<sub>f</sub>(AB)</span>
+      </div>
+      <div class="fe-bind-row">
+        <label style="font-weight:700;">A:</label>
+        <select class="castep-input" style="width:auto; min-width:90px; padding:2px 6px; font-size:11px;" onchange="onFeBindingSelectionChange('A', this.value)">${optsHtml(S.bindingAId)}</select>
+        <label style="font-weight:700;">B:</label>
+        <select class="castep-input" style="width:auto; min-width:90px; padding:2px 6px; font-size:11px;" onchange="onFeBindingSelectionChange('B', this.value)">${optsHtml(S.bindingBId)}</select>
+        <label style="font-weight:700;">AB:</label>
+        <select class="castep-input" style="width:auto; min-width:105px; padding:2px 6px; font-size:11px;" onchange="onFeBindingSelectionChange('AB', this.value)">${optsHtml(S.bindingComplexId)}</select>
+      </div>
+      ${b ? `
+        <div style="padding:7px 10px; border-radius:8px; background:${b.isBound ? "#ecfdf5" : "#fef2f2"}; border:1px solid ${b.isBound ? "#a7f3d0" : "#fecaca"};">
+          <div style="font-size:13px; font-weight:800; color:${b.isBound ? "#065f46" : "#991b1b"};">
+            E<sub>b</sub>(${_feFormatDefectHtml(b.labelAB)}) = ${_feFmtSigned(b.ebEv, 3)} eV (${_feFmtSigned(b.ebMev, 0)} meV) — ${b.isBound ? "Bound / Favorable" : "Unbound / Repulsive"}
+          </div>
+          <div style="font-size:11px; color:#475569; margin-top:2px;">
+            ${b.efA.toFixed(3)} + ${b.efB.toFixed(3)} − ${b.efAB.toFixed(3)} eV
+            ${b.stoichConserved ? ` · <span style="color:#065f46; font-weight:700;">✓ Stoichiometry &amp; charge conserved</span>` : ` · <span style="color:#b45309; font-weight:700;">⚠️ Check balance: ${_feEsc(b.mismatches.join(", "))}</span>`}
+          </div>
+        </div>
+      ` : `<div style="color:#64748b; font-size:11.5px;">Select isolated constituents <strong>A</strong>, <strong>B</strong> and complex <strong>AB</strong> to evaluate binding energy E<sub>b</sub> &gt; 0.</div>`}
+    </div>
+  `;
+
+  // Card C: Synthesis c(T), Gas Δμ(T,p) & Self-Consistent Charge Neutrality E_F^eq(T)
+  const is2D = !(S.concDimMode === "3d" || (S.concDimMode !== "2d" && S.pristines[0]?.is2DSlab === false));
+  const unit = is2D ? "cm⁻²" : "cm⁻³";
+  const neut = S.neutralityResult;
+  const topConc = [...S.cases].filter(c => c.checked && Number.isFinite(c.concVal)).sort((a, b) => b.concVal - a.concVal).slice(0, 3);
+  const gasActive = Object.entries(S.elementRefs || {}).filter(([, r]) => r && Math.abs(r.gasShiftEv || 0) > 1e-6);
+  const cardConc = `
+    <div class="fe-phase2-card">
+      <div class="fe-phase2-hd">
+        <span>🌡️ Synthesis c(${S.tempK} K) &amp; Charge Neutrality</span>
+        <span style="font-size:11px; color:#5e5449; font-weight:600;">${is2D ? "2D Slab" : "3D Bulk"} (${unit})</span>
+      </div>
+      ${neut ? `
+        <div style="padding:7px 10px; border-radius:8px; background:#f0fdf4; border:1px solid #bbf7d0; font-size:11.5px;">
+          <div><strong>Self-Consistent E<sub>F</sub><sup>eq</sup>(${neut.tempK} K):</strong> <strong style="color:#0f766e;">${neut.efEq.toFixed(3)} eV</strong> &nbsp;<span class="fe-ctl-badge is-shallow">${_feEsc(neut.carrierType)}</span></div>
+          <div style="color:#475569; margin-top:2px;">n = ${_feFmtSciHtml(neut.nConc, 2)} ${unit} &nbsp;·&nbsp; p = ${_feFmtSciHtml(neut.pConc, 2)} ${unit}</div>
+        </div>
+      ` : ""}
+      <div style="font-size:11.5px; color:#334155;">
+        <strong>Dominant defects at ${S.tempK} K:</strong>
+        ${topConc.length ? topConc.map(c => `<span style="margin-right:8px;">${_feFormatDefectHtml(c.defectLabel)}: <strong>${_feFmtSciHtml(c.concVal, 2)}</strong></span>`).join("") : "—"}
+      </div>
+      ${gasActive.length ? `
+        <div style="font-size:11px; color:#0f766e; background:#f0fdfa; border:1px solid #99f6e4; border-radius:6px; padding:4px 8px;">
+          <strong>NIST-JANAF Gas Δμ(${S.tempK} K, ${S.gasPressureAtm} atm):</strong>
+          ${gasActive.map(([el, r]) => `${_feEsc(r.gasInfo?.molecule || el)}: ${_feFmtSigned(r.gasShiftEv, 3)} eV/at.`).join(" · ")}
+        </div>
+      ` : ""}
+    </div>
+  `;
+
+  host.innerHTML = cardCtl + cardBind + cardConc;
+}
 
 // ============================================================================
 // 6. Initialization & Interactive Gestures
@@ -4336,14 +4935,15 @@ async function copyFeRefGenFile(kind = "cell") {
 window.copyFeRefGenFile = copyFeRefGenFile;
 window._feParseCastepCaseTexts = _feParseCastepCaseTexts;
 window._feIngestParsedRecords = _feIngestParsedRecords;
+window._feDrawMainCanvas = _feDrawMainCanvas;
 
-// Optional Dedicated Web Worker runner for heavy stability polygon solves
-window.solveFeStabilityInWorker = function solveFeStabilityInWorker(payload) {
+// Dedicated Web Worker runners for stability polygon & charge-neutrality c(T) solves
+function _feRunThermoWorkerJob(type, payload, fallbackFn) {
   return new Promise((resolve) => {
     if (typeof Worker === "function") {
       try {
         if (!window._feThermoWorker) {
-          window._feThermoWorker = new Worker("thermoStabilitySolver.js?v=450");
+          window._feThermoWorker = new Worker("thermoStabilitySolver.js?v=451");
         }
         const reqId = (window._feThermoWorkerSeq = (window._feThermoWorkerSeq || 0) + 1);
         const onMsg = (ev) => {
@@ -4351,13 +4951,26 @@ window.solveFeStabilityInWorker = function solveFeStabilityInWorker(payload) {
           if (msg.id !== reqId) return;
           window._feThermoWorker.removeEventListener("message", onMsg);
           if (msg.ok && msg.result) resolve({ ok: true, via: "worker", elapsedMs: msg.elapsedMs, result: msg.result });
-          else resolve({ ok: true, via: "fallback", result: window.THERMO_STABILITY_SOLVER?.solveThermodynamicStability(payload) });
+          else resolve({ ok: true, via: "fallback", result: fallbackFn() });
         };
         window._feThermoWorker.addEventListener("message", onMsg);
-        window._feThermoWorker.postMessage({ id: reqId, type: "solve_stability", payload });
+        window._feThermoWorker.postMessage({ id: reqId, type, payload });
         return;
       } catch (_) {}
     }
-    resolve({ ok: true, via: "main", result: window.THERMO_STABILITY_SOLVER?.solveThermodynamicStability(payload) });
+    resolve({ ok: true, via: "main", result: fallbackFn() });
   });
+}
+
+window.solveFeStabilityInWorker = function solveFeStabilityInWorker(payload) {
+  return _feRunThermoWorkerJob("solve_stability", payload, () => window.THERMO_STABILITY_SOLVER?.solveThermodynamicStability(payload));
+};
+
+window.solveFeNeutralityInWorker = function solveFeNeutralityInWorker(payload) {
+  return _feRunThermoWorkerJob("solve_neutrality", payload, () => ({
+    single: window.FE_PHYSICS_ENGINE?.solveChargeNeutrality(payload?.defectStates || [], payload?.tempK || 1000, payload?.opts || {}),
+    sweep: payload?.includeSweep
+      ? window.FE_PHYSICS_ENGINE?.solveArrheniusTemperatureSweep(payload?.defectStates || [], { ...(payload?.opts || {}), useNeutrality: true, hasChargedStates: true })
+      : null
+  }));
 };

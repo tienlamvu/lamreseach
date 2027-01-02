@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Computational Database — Vu Tien Lam | Sungkyunkwan University</title>
-  <link rel="stylesheet" href="styles.css?v=450"
-    onerror="this.href='/static/styles.css?v=450'" />
+  <link rel="stylesheet" href="styles.css?v=451"
+    onerror="this.href='/static/styles.css?v=451'" />
   <link rel="stylesheet" href="vaspan.css?v=432"
     onerror="this.href='/static/vaspan.css?v=432'" />
   <link rel="stylesheet" href="tb_studio.css?v=444"
@@ -9069,13 +9069,16 @@
                     onclick="loadFormationEnergyDemo('mosi2n2p2')"
                     title="Load 15-defect Janus MoSi2N2P2 Chemical Potential Benchmark">✨ MoSi₂N₂P₂</button>
                 </div>
-                <div class="pd-side-field" style="margin-top:6px; display:grid; grid-template-columns:1fr 1fr; gap:5px;">
-                  <button type="button" class="btn btn-outline btn-sm" style="font-size:11px; padding:4px 6px;"
+                <div class="pd-side-field" style="margin-top:6px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px;">
+                  <button type="button" class="btn btn-outline btn-sm" style="font-size:10.5px; padding:4px 4px;"
                     onclick="loadFormationEnergyDemo('mos2_binary')"
-                    title="Load 2H-MoS2 Binary Thermodynamic Stability & Defect Benchmark (ΔH_f = −2.70 eV/f.u.)">✨ MoS₂ Binary</button>
-                  <button type="button" class="btn btn-outline btn-sm" style="font-size:11px; padding:4px 6px;"
+                    title="Load 2H-MoS2 Binary Thermodynamic Stability & Defect Benchmark (ΔH_f = −2.70 eV/f.u.)">✨ MoS₂</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="font-size:10.5px; padding:4px 4px;"
                     onclick="loadFormationEnergyDemo('mosse_efield')"
-                    title="Load 9-point Janus MoSSe Electric-Field Sweep (−0.8 to +0.8 V/Å)">⚡ MoSSe E-Field</button>
+                    title="Load 9-point Janus MoSSe Electric-Field Sweep (−0.8 to +0.8 V/Å)">⚡ E-Field</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="font-size:10.5px; padding:4px 4px; border-color:#7c3aed; color:#5b21b6;"
+                    onclick="loadFormationEnergyDemo('charged_ctl')"
+                    title="Load Charged Defects, CTLs ε(q₁/q₂), Complex Binding E_b &amp; Self-Consistent Charge Neutrality Demo">🔋 CTLs</button>
                 </div>
                 <div class="pd-fmt-strip" style="margin-top:5px;">
                   <span class="pd-fmt-pill">*.castep</span>
@@ -9170,6 +9173,28 @@
                   <div class="pd-side-field">
                     <label class="castep-field-lbl" for="fe-fermi-input">Fermi E<sub>F</sub> (eV)</label>
                     <input type="number" id="fe-fermi-input" class="castep-input-sm" value="0.00" step="0.05"
+                      onchange="onFeControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2">
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-egap-input">Band Gap E<sub>g</sub> (eV)</label>
+                    <input type="number" id="fe-egap-input" class="castep-input-sm" value="2.00" min="0.1" max="12" step="0.05"
+                      onchange="onFeControlChange()" />
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-vbm-input">E<sub>VBM</sub> (eV)</label>
+                    <input type="number" id="fe-vbm-input" class="castep-input-sm" value="0.00" step="0.05"
+                      onchange="onFeControlChange()" />
+                  </div>
+                </div>
+                <div class="pd-side-grid-2" style="align-items:end;">
+                  <div class="pd-side-field">
+                    <label class="castep-chk-lbl" style="padding:3px 0;"><input type="checkbox" id="fe-gas-tp-toggle" onchange="onFeControlChange()" /> <span>Gas Δμ(T, p)</span></label>
+                  </div>
+                  <div class="pd-side-field">
+                    <label class="castep-field-lbl" for="fe-gas-pressure">p<sub>gas</sub> (atm)</label>
+                    <input type="number" id="fe-gas-pressure" class="castep-input-sm" value="1.0" min="1e-12" max="1000" step="0.1"
                       onchange="onFeControlChange()" />
                   </div>
                 </div>
@@ -9313,7 +9338,7 @@
                   <button type="button" class="sv-view-tab-btn" data-fe-view="rich_poor"
                     onclick="setFeStudioView('rich_poor')"><span>🏛️ Rich vs Poor Bars</span></button>
                   <button type="button" class="sv-view-tab-btn" data-fe-view="field_sweep"
-                    onclick="setFeStudioView('field_sweep')"><span>⚡ E-Field / Fermi E<sub>F</sub></span></button>
+                    onclick="setFeStudioView('field_sweep')"><span>⚡ Fermi E<sub>F</sub> / CTL &amp; E-Field</span></button>
                   <button type="button" class="sv-view-tab-btn" data-fe-view="conc_temp"
                     onclick="setFeStudioView('conc_temp')"><span>🌡️ Conc. c(T)</span></button>
                 </div>
@@ -9331,15 +9356,22 @@
 
                 <!-- Export Action Footer -->
                 <div class="castep-tb-footer" style="margin-top:8px;">
-                  <div class="castep-tb-footer-right">
+                  <div class="castep-tb-footer-right fe-export-row">
                     <button type="button" class="btn btn-primary btn-sm" onclick="copyFeStudioImageHD()">📋 Copy HD</button>
-                    <button type="button" class="btn btn-outline btn-sm" onclick="copyFeStudioTSV()">📋 Copy Data</button>
-                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioPNG()">📷 PNG</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioSVG()" title="Export true publication Vector SVG (0 rasterization)">✨ Vector SVG</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioPNGDpi(300)" title="Export 300 DPI PNG">📷 300 DPI</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioPNGDpi(600)" title="Export 600 DPI journal print PNG">📷 600 DPI</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioXLSXPro()" title="Export 4-Sheet Excel Workbook (Summary, ChemPot, Audit, Curves)">📗 Excel (4 Sheets)</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioLatex()" title="Download LaTeX booktabs table (.tex)">📄 LaTeX (.tex)</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFePrintableReport()" title="Open Printable HTML / PDF Thermodynamic Report with embedded Vector SVG">🖨️ PDF Report</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="copyFeStudioTSV()">📋 TSV</button>
                     <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioCSV()">📊 CSV</button>
-                    <button type="button" class="btn btn-outline btn-sm" onclick="exportFeStudioXLSX()">📗 Excel</button>
                   </div>
                 </div>
               </div>
+
+              <!-- Phase 2 Interactive Thermodynamics Panel: CTLs, Complex Binding E_b & Charge Neutrality -->
+              <div id="fe-phase2-thermo-panel" class="fe-phase2-grid" style="display:none;"></div>
 
               <!-- Table 1: Loaded Cases, Stoichiometry & Formation Energies -->
               <div class="card" style="padding:14px 16px; margin-bottom:14px;">
@@ -17033,14 +17065,18 @@
     onerror="this.src='/static/cineb_analyzer.js?v=364'"></script>
   <script defer src="optics_sweep.js?v=435"
     onerror="this.src='/static/optics_sweep.js?v=435'"></script>
-  <script defer src="castepChemPotDB.js?v=450"
-    onerror="this.src='/static/castepChemPotDB.js?v=450'"></script>
-  <script defer src="thermoStabilitySolver.js?v=450"
-    onerror="this.src='/static/thermoStabilitySolver.js?v=450'"></script>
-  <script defer src="formationEnergyPlots.js?v=450"
-    onerror="this.src='/static/formationEnergyPlots.js?v=450'"></script>
-  <script defer src="formation_energy.js?v=450"
-    onerror="this.src='/static/formation_energy.js?v=450'"></script>
+  <script defer src="castepChemPotDB.js?v=451"
+    onerror="this.src='/static/castepChemPotDB.js?v=451'"></script>
+  <script defer src="thermoStabilitySolver.js?v=451"
+    onerror="this.src='/static/thermoStabilitySolver.js?v=451'"></script>
+  <script defer src="formationEnergyPhysics.js?v=451"
+    onerror="this.src='/static/formationEnergyPhysics.js?v=451'"></script>
+  <script defer src="formationEnergyPlots.js?v=451"
+    onerror="this.src='/static/formationEnergyPlots.js?v=451'"></script>
+  <script defer src="formationEnergyExports.js?v=451"
+    onerror="this.src='/static/formationEnergyExports.js?v=451'"></script>
+  <script defer src="formation_energy.js?v=451"
+    onerror="this.src='/static/formation_energy.js?v=451'"></script>
   <script defer src="strain_analyzer.js?v=435"
     onerror="this.src='/static/strain_analyzer.js?v=435'"></script>
   <script defer src="xrd_scattering_data.js?v=380"

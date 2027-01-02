@@ -582,8 +582,13 @@
     polygonArea
   };
 
-  // Dedicated Web Worker Message Listener
+  // Dedicated Web Worker Message Listener (supports stability polygon + charge-neutrality c(T) solver!)
   if (typeof self !== "undefined" && typeof window === "undefined") {
+    try {
+      importScripts("formationEnergyPhysics.js?v=451");
+    } catch (_) {
+      try { importScripts("formationEnergyPhysics.js"); } catch (_) {}
+    }
     self.onmessage = function (ev) {
       const msg = ev.data || {};
       const { id, type, payload } = msg;
@@ -593,6 +598,14 @@
           const result = solveThermodynamicStability(payload || {});
           const dt = ((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()) - t0;
           self.postMessage({ id, ok: true, type, result, elapsedMs: Number(dt.toFixed(2)) });
+        } else if (type === "solve_neutrality" && self.FE_PHYSICS_ENGINE) {
+          const { defectStates, tempK, opts } = payload || {};
+          const single = self.FE_PHYSICS_ENGINE.solveChargeNeutrality(defectStates || [], tempK || 1000, opts || {});
+          const sweep = payload?.includeSweep
+            ? self.FE_PHYSICS_ENGINE.solveArrheniusTemperatureSweep(defectStates || [], { ...(opts || {}), useNeutrality: true, hasChargedStates: true })
+            : null;
+          const dt = ((typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now()) - t0;
+          self.postMessage({ id, ok: true, type, result: { single, sweep }, elapsedMs: Number(dt.toFixed(2)) });
         } else {
           throw new Error(`Unknown thermo stability worker job: ${type}`);
         }

@@ -893,7 +893,8 @@
       });
     });
     const yLo = Math.floor(Math.min(...ysAll) * 2) / 2;
-    const yHi = Math.ceil((Math.max(...ysAll) + 0.6) * 2) / 2;
+    const yMaxBar = Math.max(...ysAll);
+    const yHi = Math.ceil((yMaxBar * 1.24 + 0.7) * 2) / 2;
     const yBarLbl = S.formulaMode === "eq1_paper" ? "E_{defect} (eV)" : "E_{F} (eV)";
     const g = helpers.drawBoxAxes(
       ctx, padL, padT, pw, ph, 0, Math.max(1, shown.length), yLo, yHi,
@@ -973,7 +974,496 @@
     const maxLW = Math.max(80, ...barLeg.map(b => ctx.measureText(b.label).width + 48));
     helpers.drawLegendBox(ctx, g.px + g.pw - Math.min(200, maxLW) - 8, g.py + 8, Math.min(200, maxLW), barLeg, st);
 
+    // Optional Defect Complex Binding Energy Inset Card (when active!)
+    if (S.showBindingInset && S.bindingResult) {
+      const b = S.bindingResult;
+      const inW = 216, inH = 56;
+      const inX = g.px + 10;
+      const inY = g.py + 8;
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 253, 249, 0.95)";
+      ctx.strokeStyle = b.isBound ? "#0f766e" : "#b91c1c";
+      ctx.lineWidth = 1.3;
+      ctx.fillRect(inX, inY, inW, inH);
+      ctx.strokeRect(inX, inY, inW, inH);
+      ctx.fillStyle = b.isBound ? "#065f46" : "#991b1b";
+      ctx.font = `700 10.5px ${st.fontFamily}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText(`Complex Binding E_b (${b.isBound ? "Bound" : "Unbound"})`, inX + 8, inY + 7);
+      ctx.fillStyle = "#1f1b16";
+      ctx.font = `700 11.5px ${st.fontFamily}`;
+      drawSci(ctx, `${formatDefectSciCanvas(b.labelAB)}: E_{b} = ${b.ebEv >= 0 ? "+" : ""}${b.ebEv.toFixed(3)} eV`, inX + 8, inY + 25);
+      ctx.fillStyle = "#5e5449";
+      ctx.font = `600 9.5px ${st.fontFamily}`;
+      drawSci(ctx, `= E_{f}(${formatDefectSciCanvas(b.labelA)}) + E_{f}(${formatDefectSciCanvas(b.labelB)}) − E_{f}(${formatDefectSciCanvas(b.labelAB)})`, inX + 8, inY + 41);
+      ctx.restore();
+    }
+
     return { panels, plotMeta: { view: "rich_poor", g, shown, regimes } };
+  }
+
+  // --------------------------------------------------------------------------
+  // 8. Tab 5 Renderer: Dual-Mode Charged Defects (CTL Lower Envelope) & E-Field
+  // --------------------------------------------------------------------------
+  function drawTab5FermiOrField(ctx, S, st, active, vp, dims, helpers) {
+    const { cssW, cssH, padL, padT, legW, legFontPx, useRightOutsideLeg } = dims;
+    const fieldPts = active.filter(c => Number.isFinite(c.paramVal) && (c.paramSource === "EXTERNAL_EFIELD" || S.summary?.hasFieldSweep));
+    const hasCharged = Boolean(S.ctlResult?.hasChargedStates);
+    const mode = S.tab5Mode === "efield"
+      ? "efield"
+      : (S.tab5Mode === "ctl" ? "ctl" : (fieldPts.length >= 2 && !hasCharged ? "efield" : "ctl"));
+
+    const padB = 64;
+    const padR = useRightOutsideLeg ? (legW + 26) : 28;
+    const pw = Math.max(230, cssW - padL - padR);
+    const ph = Math.max(240, cssH - padT - padB);
+
+    if (mode === "efield" && fieldPts.length) {
+      // Electric-Field Sweep E_f(E_z) or ΔE_f(E_z) = E_f(E_z) - E_f(0)
+      const regimes = getDynamicRegimes(S);
+      const actReg = regimes.find(r => r.key === S.selectedRegimeKey) || regimes[regimes.length - 1] || { label: S.rightLabel || "Right", evalCase: c => c.efAtRight };
+      const byDef = new Map();
+      fieldPts.forEach(c => {
+        const k = c.defectLabel || "Case";
+        if (!byDef.has(k)) byDef.set(k, []);
+        byDef.get(k).push(c);
+      });
+      const xsAll = fieldPts.map(c => c.paramVal);
+      const xLoIn = Math.min(...xsAll), xHiIn = Math.max(...xsAll);
+      const xPad = Math.max(0.05, (xHiIn - xLoIn) * 0.08);
+      const ysAll = [];
+      const series = [];
+      byDef.forEach((arr, defKey) => {
+        arr.sort((a, b) => a.paramVal - b.paramVal);
+        const refZero = arr.find(a => Math.abs(a.paramVal) < 1e-6) || arr[0];
+        const refE = actReg.evalCase(refZero) ?? refZero.efAtRight ?? 0;
+        const pts = arr.map(a => {
+          const val = actReg.evalCase(a) ?? a.efAtRight;
+          const yv = S.showFieldDelta ? (val - refE) : val;
+          ysAll.push(yv);
+          return { x: a.paramVal, y: yv, rec: a };
+        });
+        series.push({ label: defKey, sciLabel: formatDefectSciCanvas(defKey), color: arr[0].color, dash: arr[0].dash, pts });
+      });
+      const yMinR = Math.min(...ysAll), yMaxR = Math.max(...ysAll);
+      const yPad = Math.max(0.05, (yMaxR - yMinR) * 0.14);
+      const yBaseFieldLbl = S.formulaMode === "eq1_paper" ? `E_{defect} (eV) [${actReg.label}]` : `E_{f} (eV) [${actReg.label}]`;
+      const g = helpers.drawBoxAxes(
+        ctx, padL, padT, pw, ph, xLoIn - xPad, xHiIn + xPad, yMinR - yPad, yMaxR + yPad,
+        `${S.fieldAxisName} (${S.fieldAxisUnit})`,
+        S.showFieldDelta ? "ΔE_{f} = E_{f}(E_{z}) − E_{f}(0) (eV)" : yBaseFieldLbl,
+        `${getReducedHostSci(S)} Formation Energy vs Electric Field`, st,
+        { vp, xTicks: 6, yTicks: 6, zeroXLine: true }
+      );
+      const panels = [{ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true, baseX: [xLoIn - xPad, xHiIn + xPad], baseY: [yMinR - yPad, yMaxR + yPad], label: "E-Field Sweep" }];
+      const screenPts = [];
+      ctx.save(); ctx.beginPath(); ctx.rect(g.px, g.py, g.pw, g.ph); ctx.clip();
+      series.forEach(sr => {
+        const poly = sr.pts.map(p => [g.toX(p.x), g.toY(p.y)]);
+        ctx.strokeStyle = sr.color; ctx.lineWidth = st.lineWidth || 2.1; ctx.setLineDash(sr.dash || []);
+        ctx.beginPath();
+        poly.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+        ctx.stroke(); ctx.setLineDash([]);
+        poly.forEach(p => {
+          ctx.fillStyle = sr.color;
+          ctx.beginPath(); ctx.arc(p[0], p[1], 3.8, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.2; ctx.stroke();
+        });
+        if (global.PlotLegendPlacer) global.PlotLegendPlacer.samplePolyline(poly, g.px, g.py, g.pw, g.ph, screenPts, 10);
+      });
+      ctx.restore();
+      const sLeg = series.map(sr => ({ label: sr.label, sciLabel: sr.sciLabel, color: sr.color, dash: sr.dash }));
+      if (useRightOutsideLeg) helpers.drawLegendBox(ctx, g.px + g.pw + 14, g.py + 8, legW, sLeg, st, g.px, g.py, g.pw, g.ph);
+      else if (global.PlotLegendPlacer) {
+        const bh = sLeg.length * Math.max(16, Math.round(legFontPx * 1.48)) + 10;
+        const pos = global.PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, legW, bh, screenPts, { prefer: "tr", pad: 7 });
+        helpers.drawLegendBox(ctx, pos.x, pos.y, legW, sLeg, st, g.px, g.py, g.pw, g.ph);
+      }
+      return { panels, plotMeta: { view: "field_sweep", subMode: "efield", g, series } };
+    }
+
+    // Charged Defects Lower-Envelope & Exact CTL Diagram E_f(E_F)
+    const ctl = S.ctlResult;
+    const eGap = Math.max(0.2, Number(S.hostEgapEv) || ctl?.eGap || 2.0);
+    const families = ctl?.families || [];
+    const xPadBand = Math.max(0.12, eGap * 0.08);
+    const xLo = -xPadBand, xHi = eGap + xPadBand;
+
+    const ysAll = [];
+    families.forEach(fam => {
+      fam.segments.forEach(seg => { ysAll.push(seg.y0, seg.y1); });
+      if (!fam.segments.length && fam.states.length) {
+        const st0 = fam.states[0];
+        ysAll.push(st0.efAtEf0, st0.efAtEf0 + st0.q * eGap);
+      }
+    });
+    const yMinR = ysAll.length ? Math.min(...ysAll) : 0;
+    const yMaxR = ysAll.length ? Math.max(...ysAll) : 4;
+    const yPad = Math.max(0.35, (yMaxR - yMinR) * 0.14);
+    const yLo = Math.floor((yMinR - yPad) * 4) / 4;
+    const yHi = Math.ceil((yMaxR + yPad) * 4) / 4;
+
+    const regimes = getDynamicRegimes(S);
+    const actReg = regimes.find(r => r.key === S.selectedRegimeKey) || regimes[regimes.length - 1] || { label: S.rightLabel || "Right" };
+    const g = helpers.drawBoxAxes(
+      ctx, padL, padT + 4, pw, ph - 4, xLo, xHi, yLo, yHi,
+      "Fermi Level E_{F} − E_{VBM} (eV)", "Formation Energy E_{f} (eV)",
+      `${getReducedHostSci(S)} Charged Defects & CTLs [${actReg.label}, E_{g} = ${eGap.toFixed(2)} eV]`,
+      st, { vp, xTicks: 6, yTicks: 6 }
+    );
+    const panels = [{
+      key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph,
+      zoomX: true, zoomY: true, baseX: [xLo, xHi], baseY: [yLo, yHi],
+      label: "Charged Defect CTL Diagram"
+    }];
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.px, g.py, g.pw, g.ph);
+    ctx.clip();
+
+    // Shade VBM (E_F < 0) and CBM (E_F > E_g)
+    const xVbm = g.toX(0), xCbm = g.toX(eGap);
+    if (xVbm > g.px) {
+      ctx.fillStyle = "rgba(30, 64, 175, 0.11)";
+      ctx.fillRect(g.px, g.py, Math.max(0, xVbm - g.px), g.ph);
+    }
+    if (xCbm < g.px + g.pw) {
+      ctx.fillStyle = "rgba(180, 83, 9, 0.11)";
+      ctx.fillRect(xCbm, g.py, Math.max(0, g.px + g.pw - xCbm), g.ph);
+    }
+
+    // VBM & CBM vertical band-edge lines
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(xVbm, g.py); ctx.lineTo(xVbm, g.py + g.ph);
+    ctx.moveTo(xCbm, g.py); ctx.lineTo(xCbm, g.py + g.ph);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // VBM / CBM band-edge labels
+    ctx.font = `700 10px ${st.fontFamily}`;
+    ctx.fillStyle = "#1e3a8a";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "top";
+    if (xVbm > g.px + 22) ctx.fillText("VBM", xVbm - 4, g.py + 6);
+    ctx.fillStyle = "#92400e";
+    ctx.textAlign = "left";
+    if (xCbm < g.px + g.pw - 22) ctx.fillText("CBM", xCbm + 4, g.py + 6);
+
+    // Optional E_f = 0 line
+    if (g.yLo < 0 && g.yHi > 0) {
+      const y0 = g.toY(0);
+      ctx.strokeStyle = "rgba(100,116,139,0.45)";
+      ctx.lineWidth = 1.0;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(g.px, y0); ctx.lineTo(g.px + g.pw, y0); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Self-consistent equilibrium Fermi level E_F^eq(T) line (when available!)
+    if (S.neutralityResult && Number.isFinite(S.neutralityResult.efEq) && S.neutralityResult.efEq >= g.xLo && S.neutralityResult.efEq <= g.xHi) {
+      const xEq = g.toX(S.neutralityResult.efEq);
+      ctx.strokeStyle = "#0f766e";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 3]);
+      ctx.beginPath(); ctx.moveTo(xEq, g.py); ctx.lineTo(xEq, g.py + g.ph); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#065f46";
+      ctx.font = `700 10px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      drawSci(ctx, `E_{F}^{eq}(${S.neutralityResult.tempK}K) = ${S.neutralityResult.efEq.toFixed(2)}`, xEq, g.py + 8);
+    }
+
+    // Draw each defect family: faint dashed state extensions + bold solid lower envelope + CTL markers!
+    const screenPts = [];
+    const ctlCalloutBoxes = [];
+    families.forEach(fam => {
+      // Faint dashed extensions of constituent charge states
+      if (fam.states.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = fam.color;
+        ctx.globalAlpha = 0.24;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([3, 4]);
+        fam.states.forEach(stQ => {
+          const sx1 = g.toX(0), sy1 = g.toY(stQ.efAtEf0);
+          const sx2 = g.toX(eGap), sy2 = g.toY(stQ.efAtEf0 + stQ.q * eGap);
+          ctx.beginPath(); ctx.moveTo(sx1, sy1); ctx.lineTo(sx2, sy2); ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      // Bold lower envelope segments
+      ctx.strokeStyle = fam.color;
+      ctx.lineWidth = Math.max(2.3, st.lineWidth || 2.3);
+      ctx.setLineDash([]);
+      fam.segments.forEach(seg => {
+        const sx1 = g.toX(seg.x0), sy1 = g.toY(seg.y0);
+        const sx2 = g.toX(seg.x1), sy2 = g.toY(seg.y1);
+        ctx.beginPath(); ctx.moveTo(sx1, sy1); ctx.lineTo(sx2, sy2); ctx.stroke();
+        if (global.PlotLegendPlacer) global.PlotLegendPlacer.samplePolyline([[sx1, sy1], [sx2, sy2]], g.px, g.py, g.pw, g.ph, screenPts, 8);
+        // Subtle slope charge tag at segment midpoint if segment is wide enough
+        if (Math.hypot(sx2 - sx1, sy2 - sy1) > 36) {
+          const mx = (sx1 + sx2) * 0.5, my = (sy1 + sy2) * 0.5 - 9;
+          const qTxt = seg.q > 0 ? `+${seg.q}` : `${seg.q}`;
+          ctx.fillStyle = fam.color;
+          ctx.font = `700 9.5px ${st.fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(qTxt, mx, Math.max(g.py + 12, Math.min(g.py + g.ph - 12, my)));
+        }
+      });
+
+      // Exact CTL markers & vertical guide lines
+      fam.transitions.forEach(tr => {
+        const tx = g.toX(tr.epsEv), ty = g.toY(tr.efAtEps);
+        // Vertical dashed drop-line to X-axis
+        ctx.save();
+        ctx.strokeStyle = fam.color;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx, g.py + g.ph); ctx.stroke();
+        ctx.restore();
+
+        // Crisp CTL marker circle
+        ctx.fillStyle = fam.color;
+        ctx.beginPath(); ctx.arc(tx, ty, 4.8, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Non-overlapping CTL callout pill
+        const lbl = `${tr.pairLabel} ${tr.epsEv.toFixed(2)}`;
+        ctx.font = `700 9.5px ${st.fontFamily}`;
+        const tw = ctx.measureText(lbl).width + 8;
+        const th = 14;
+        let lx = Math.max(g.px + tw * 0.5 + 4, Math.min(g.px + g.pw - tw * 0.5 - 4, tx));
+        let ly = ty - 16;
+        if (ly < g.py + 14) ly = ty + 16;
+        for (const prev of ctlCalloutBoxes) {
+          if (Math.abs(prev.x - lx) < (prev.w + tw) * 0.52 && Math.abs(prev.y - ly) < 16) {
+            ly = (ly < ty ? ty + 17 : ty - 17);
+          }
+        }
+        ctlCalloutBoxes.push({ x: lx, y: ly, w: tw, h: th });
+        ctx.fillStyle = "rgba(255, 253, 249, 0.94)";
+        ctx.strokeStyle = fam.color;
+        ctx.lineWidth = 0.9;
+        ctx.fillRect(lx - tw * 0.5, ly - th * 0.5, tw, th);
+        ctx.strokeRect(lx - tw * 0.5, ly - th * 0.5, tw, th);
+        ctx.fillStyle = "#1f1b16";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lbl, lx, ly);
+      });
+    });
+    ctx.restore();
+
+    const famLeg = families.map(f => ({
+      label: f.baseName,
+      sciLabel: formatDefectSciCanvas(f.baseName),
+      color: f.color,
+      dash: [],
+      width: 2.3
+    }));
+    if (useRightOutsideLeg) {
+      helpers.drawLegendBox(ctx, g.px + g.pw + 14, g.py + 8, legW, famLeg, st, g.px, g.py, g.pw, g.ph);
+    } else if (famLeg.length && global.PlotLegendPlacer) {
+      const bh = famLeg.length * Math.max(16, Math.round(legFontPx * 1.48)) + 10;
+      const pos = global.PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, legW, bh, screenPts, { prefer: "tr", pad: 7 });
+      helpers.drawLegendBox(ctx, pos.x, pos.y, legW, famLeg, st, g.px, g.py, g.pw, g.ph);
+    }
+
+    return { panels, plotMeta: { view: "field_sweep", subMode: "ctl", g, families, eGap } };
+  }
+
+  // --------------------------------------------------------------------------
+  // 9. Tab 6 Renderer: Arrhenius c(T) vs T / 1000/T + Charge Neutrality & Δμ_X
+  // --------------------------------------------------------------------------
+  function drawTab6ConcTemp(ctx, S, st, active, vp, dims, helpers) {
+    const { cssW, cssH, padL, padT, legW, legItems, legFontPx, useRightOutsideLeg } = dims;
+    const mode = S.concPlotMode || "arrhenius_T"; // "arrhenius_T" | "arrhenius_invT" | "conc_muX"
+    const padB = 64;
+    const padR = useRightOutsideLeg ? (legW + 26) : 28;
+    const pw = Math.max(230, cssW - padL - padR);
+    const ph = Math.max(240, cssH - padT - padB);
+    const is2D = !(S.concDimMode === "3d" || (S.concDimMode !== "2d" && S.pristines[0]?.is2DSlab === false));
+    const unitSci = is2D ? "cm^{-2}" : "cm^{-3}";
+
+    if (mode === "conc_muX") {
+      const T = Math.max(10, Number(S.tempK) || 1000);
+      const nSite = Math.max(1, Number(S.concNSite) || (is2D ? 1e15 : 1e22));
+      const gD = Math.max(1e-4, Number(S.concDegeneracy) || 1);
+      const dSvib = Number(S.concDSvibKb) || 0;
+      const kB = 8.617333262e-5;
+      const baseLog = Math.log10(nSite * gD) + dSvib / Math.LN10;
+      const yAll = [];
+      active.forEach(c => {
+        const l1 = baseLog - Math.max(-2, c.efStdAtLeft ?? 0) / (kB * T * Math.LN10);
+        const l2 = baseLog - Math.max(-2, c.efStdAtRight ?? 0) / (kB * T * Math.LN10);
+        yAll.push(l1, l2);
+      });
+      const yLo = Math.max(-20, Math.floor(Math.min(...yAll) - 1));
+      const yHi = Math.min(25, Math.ceil(Math.max(...yAll) + 1));
+      const g = helpers.drawBoxAxes(
+        ctx, padL, padT, pw, ph, S.muMin, S.muMax, yLo, yHi,
+        `Δμ_{${S.axisElement}} (eV)`, `log_{10} c(T=${T} K) (${unitSci})`,
+        `${getReducedHostSci(S)} Equilibrium Concentration vs Δμ_{${S.axisElement}} (T = ${T} K)`,
+        st, { vp, xTicks: 6, yTicks: 6 }
+      );
+      const panels = [{ key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph, zoomX: true, zoomY: true, baseX: [S.muMin, S.muMax], baseY: [yLo, yHi], label: "c(T) vs Δμ_X" }];
+      const screenPts = [];
+      ctx.save(); ctx.beginPath(); ctx.rect(g.px, g.py, g.pw, g.ph); ctx.clip();
+      active.forEach(c => {
+        const x1 = Math.max(g.xLo, S.clipAtBound ? c.xStart : S.muMin), x2 = Math.min(g.xHi, S.muMax);
+        if (x2 <= x1) return;
+        const f1 = c.evalStdAtMuX(x1), f2 = c.evalStdAtMuX(x2);
+        const y1 = baseLog - Math.max(-2, f1) / (kB * T * Math.LN10);
+        const y2 = baseLog - Math.max(-2, f2) / (kB * T * Math.LN10);
+        const sx1 = g.toX(x1), sy1 = g.toY(y1), sx2 = g.toX(x2), sy2 = g.toY(y2);
+        ctx.strokeStyle = c.color; ctx.lineWidth = c.width || st.lineWidth || 2.1; ctx.setLineDash(c.dash || []);
+        ctx.beginPath(); ctx.moveTo(sx1, sy1); ctx.lineTo(sx2, sy2); ctx.stroke(); ctx.setLineDash([]);
+        if (global.PlotLegendPlacer) global.PlotLegendPlacer.samplePolyline([[sx1, sy1], [sx2, sy2]], g.px, g.py, g.pw, g.ph, screenPts, 10);
+      });
+      ctx.restore();
+      if (useRightOutsideLeg) helpers.drawLegendBox(ctx, g.px + g.pw + 14, g.py + 8, legW, legItems, st, g.px, g.py, g.pw, g.ph);
+      else if (global.PlotLegendPlacer) {
+        const bh = legItems.length * Math.max(16, Math.round(legFontPx * 1.48)) + 10;
+        const pos = global.PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, legW, bh, screenPts, { prefer: "tr", pad: 7 });
+        helpers.drawLegendBox(ctx, pos.x, pos.y, legW, legItems, st, g.px, g.py, g.pw, g.ph);
+      }
+      return { panels, plotMeta: { view: "conc_temp", subMode: "conc_muX", g, active } };
+    }
+
+    // Arrhenius c(T) vs T or 1000/T (with optional Self-Consistent Charge Neutrality carriers n(T), p(T)!)
+    const arr = S.arrheniusResult;
+    if (!arr || !arr.series || !arr.series.length) {
+      ctx.fillStyle = "#5c493c";
+      ctx.font = `600 13px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Load a dataset or demo to compute Arrhenius defect concentrations c(T).", cssW / 2, cssH / 2);
+      return { panels: [], plotMeta: { view: "conc_temp" } };
+    }
+
+    const isInvT = mode === "arrhenius_invT";
+    const xLo = isInvT ? (1000 / arr.tMax) : arr.tMin;
+    const xHi = isInvT ? (1000 / arr.tMin) : arr.tMax;
+    const yAll = [];
+    arr.series.forEach(sr => sr.pts.forEach(p => { if (Number.isFinite(p.log10c) && p.log10c > -25) yAll.push(p.log10c); }));
+    if (arr.useNeutrality) {
+      arr.nCurve.forEach(p => { if (Number.isFinite(p.log10c) && p.log10c > -25) yAll.push(p.log10c); });
+      arr.pCurve.forEach(p => { if (Number.isFinite(p.log10c) && p.log10c > -25) yAll.push(p.log10c); });
+    }
+    const yLo = yAll.length ? Math.max(-20, Math.floor(Math.min(...yAll) - 1)) : 0;
+    const yHi = yAll.length ? Math.min(25, Math.ceil(Math.max(...yAll) + 1.5)) : 16;
+
+    const topPad = padT + 4;
+    const xLbl = isInvT ? "1000 / T (K^{-1})" : "Temperature T (K)";
+    const titleStr = arr.useNeutrality
+      ? `${getReducedHostSci(S)} Self-Consistent Arrhenius c(T) & Carriers`
+      : `${getReducedHostSci(S)} Arrhenius Defect Concentration c(T)`;
+    const g = helpers.drawBoxAxes(
+      ctx, padL, topPad, pw, ph - (topPad - padT), xLo, xHi, yLo, yHi,
+      xLbl, `log_{10} c(T) (${unitSci})`, titleStr, st, { vp, xTicks: 6, yTicks: 6 }
+    );
+    const panels = [{
+      key: "A", px: g.px, py: g.py, pw: g.pw, ph: g.ph,
+      zoomX: true, zoomY: true, baseX: [xLo, xHi], baseY: [yLo, yHi],
+      label: isInvT ? "Arrhenius (1000/T)" : "Arrhenius c(T)"
+    }];
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.px, g.py, g.pw, g.ph);
+    ctx.clip();
+
+    // Top inner reference T ticks for 1000/T Arrhenius plot (never collides with title above frame!)
+    if (isInvT) {
+      ctx.save();
+      ctx.font = `600 9.5px ${st.fontFamily}`;
+      ctx.fillStyle = "#5e5449";
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.0;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      [1500, 1200, 1000, 750, 500, 350].forEach(Tk => {
+        const xv = 1000 / Tk;
+        if (xv > g.xLo + 0.08 && xv < g.xHi - 0.08) {
+          const sx = g.toX(xv);
+          ctx.beginPath();
+          ctx.moveTo(sx, g.py);
+          ctx.lineTo(sx, g.py + 5);
+          ctx.stroke();
+          ctx.fillText(`${Tk}K`, sx, g.py + 6);
+        }
+      });
+      ctx.restore();
+    }
+
+    // Active synthesis temperature vertical line
+    const xCurT = isInvT ? (1000 / Math.max(1, S.tempK)) : S.tempK;
+    if (xCurT >= g.xLo && xCurT <= g.xHi) {
+      const sxT = g.toX(xCurT);
+      ctx.strokeStyle = "rgba(180, 83, 9, 0.72)";
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(sxT, g.py); ctx.lineTo(sxT, g.py + g.ph); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#92400e";
+      ctx.font = `700 10px ${st.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(`T = ${S.tempK} K`, sxT, isInvT ? (g.py + 21) : (g.py + 6));
+    }
+
+    const screenPts = [];
+    const drawCurve = (pts, color, dash, width) => {
+      const poly = pts.map(p => [g.toX(isInvT ? p.invT1000 : p.T), g.toY(p.log10c)]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash || []);
+      ctx.beginPath();
+      poly.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1])));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (global.PlotLegendPlacer) global.PlotLegendPlacer.samplePolyline(poly, g.px, g.py, g.pw, g.ph, screenPts, 10);
+    };
+
+    arr.series.forEach(sr => drawCurve(sr.pts, sr.color, sr.dash, st.lineWidth || 2.1));
+    const arrLeg = arr.series.map(sr => ({
+      label: sr.label,
+      sciLabel: formatDefectSciCanvas(sr.label),
+      color: sr.color,
+      dash: sr.dash || [],
+      width: st.lineWidth || 2.1
+    }));
+
+    if (arr.useNeutrality) {
+      drawCurve(arr.nCurve, "#0284c7", [6, 3], 2.0);
+      drawCurve(arr.pCurve, "#dc2626", [2, 3], 2.0);
+      arrLeg.push(
+        { label: "n (e⁻)", sciLabel: "n (e^{-})", color: "#0284c7", dash: [6, 3], width: 2.0 },
+        { label: "p (h⁺)", sciLabel: "p (h^{+})", color: "#dc2626", dash: [2, 3], width: 2.0 }
+      );
+    }
+    ctx.restore();
+
+    if (useRightOutsideLeg) {
+      helpers.drawLegendBox(ctx, g.px + g.pw + 14, g.py + 8, legW, arrLeg, st, g.px, g.py, g.pw, g.ph);
+    } else if (arrLeg.length && global.PlotLegendPlacer) {
+      const bh = arrLeg.length * Math.max(16, Math.round(legFontPx * 1.48)) + 10;
+      const pos = global.PlotLegendPlacer.findBestPos(g.px, g.py, g.pw, g.ph, legW, bh, screenPts, { prefer: "br", pad: 7 });
+      helpers.drawLegendBox(ctx, pos.x, pos.y, legW, arrLeg, st, g.px, g.py, g.pw, g.ph);
+    }
+
+    return { panels, plotMeta: { view: "conc_temp", subMode: mode, g, arr, isInvT } };
   }
 
   global.FE_PRO_PLOTS = {
@@ -984,6 +1474,8 @@
     drawTab1ChemPot,
     drawTab2StabilityPolygon,
     drawTab3FinalAndEf,
-    drawTab4RichPoor
+    drawTab4RichPoor,
+    drawTab5FermiOrField,
+    drawTab6ConcTemp
   };
 })(typeof window !== "undefined" ? window : self);
