@@ -1,6 +1,6 @@
 {
   "version": "4.0",
-  "exported_at": "2027-01-02T01:43:09.709Z",
+  "exported_at": "2027-01-02T05:36:23.863Z",
   "profile": {
     "id": 1,
     "full_name": "Vu Tien Lam",
@@ -18440,6 +18440,7 @@
       "public_dft_theory": true,
       "theory_periodic": true,
       "extension_pdf": true,
+      "extension_english_studio": false,
       "theory_scholar": true,
       "public_literature": false,
       "writing_suite": false,
