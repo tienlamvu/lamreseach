@@ -24997,18 +24997,46 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 /* ============================================================================
    v446 CASTEP MAE Job Generator (Version- & Pseudopotential-Aware Builder)
    ============================================================================ */
-/* Compact single-row subtab bar for MAE Studio (6 tabs + fullscreen actions) */
+/* Compact single-row subtab bar for MAE Studio (6 tabs + actions stay on 1 crisp row) */
+#tab-mae .pd-subtab-header-row {
+  gap: 8px;
+}
 #tab-mae .pd-subtab-bar {
-  gap: 4px;
+  gap: 3px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#tab-mae .pd-subtab-bar::-webkit-scrollbar {
+  display: none;
 }
 #tab-mae .pd-subtab-btn {
   padding: 5px 8px;
-  font-size: 11.6px;
+  font-size: 11.5px;
   gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 #tab-mae .pd-subtab-pill {
-  font-size: 9.6px;
+  font-size: 9.5px;
   padding: 1px 5px;
+}
+/* Full-width spacious layout when Job Generator sub-tab is active (hides irrelevant analysis sidebar) */
+#tab-mae.mae-jobgen-active .pd-workspace-grid,
+body.studio-fs-mae #tab-mae.mae-jobgen-active .pd-workspace-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+#tab-mae.mae-jobgen-active .pd-left-sidebar,
+#tab-mae.mae-jobgen-active .studio-split-handle[data-split="sidebar"],
+#tab-mae.mae-jobgen-active #mae-fs-sb-btn {
+  display: none !important;
+}
+#tab-mae.mae-jobgen-active .pd-main-stage {
+  height: auto !important;
+  overflow: visible !important;
+  padding-left: 0 !important;
 }
 .mae-jg-shell {
   display: flex;
@@ -25218,9 +25246,18 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 }
 .mae-jg-config-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
+}
+.mae-jg-sweep-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.35fr);
+  gap: 12px;
+  align-items: end;
+}
+.mae-jg-sweep-sub {
+  min-width: 0;
 }
 .mae-jg-col {
   display: flex;
@@ -25242,9 +25279,33 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 .mae-jg-struct-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 7px;
   flex-wrap: wrap;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
+}
+.mae-jg-struct-selects {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.mae-jg-struct-selects .castep-input {
+  flex: 1 1 0 !important;
+  min-width: 0;
+}
+.mae-jg-struct-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.mae-jg-struct-btns .btn {
+  height: 27px;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  white-space: nowrap;
 }
 .mae-jg-struct-meta {
   font-size: 11px;
@@ -25359,7 +25420,7 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .mae-jg-seg-btn {
   padding: 4px 7px;
@@ -25371,6 +25432,7 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .mae-jg-seg-btn.active {
   background: #0f766e;
@@ -25472,7 +25534,8 @@ div:has(> table.castep-atoms-table):not([data-keep-table-vscroll]) {
 }
 @media (max-width: 1180px) {
   .mae-jg-profile-grid,
-  .mae-jg-config-grid {
+  .mae-jg-config-grid,
+  .mae-jg-sweep-grid {
     grid-template-columns: 1fr;
   }
   .mae-jg-row-4 {

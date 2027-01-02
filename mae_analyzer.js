@@ -1759,6 +1759,8 @@ window.deleteMaePoint = deleteMaePoint;
 function renderMaeAll() {
   renderMaeSeriesList();
   const isJobGen = MAE_STATE.subView === "jobgen";
+  const tabEl = document.getElementById("tab-mae");
+  if (tabEl) tabEl.classList.toggle("mae-jobgen-active", isJobGen);
   const anWrap = document.getElementById("mae-analysis-stage-wrap");
   const jgWrap = document.getElementById("mae-jobgen-stage");
   if (anWrap) anWrap.style.display = isJobGen ? "none" : "";

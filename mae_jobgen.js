@@ -463,20 +463,20 @@
         message: "CASTEP does not support Spin–Orbit Coupling with Ultrasoft pseudopotentials (OTFG Ultrasoft). Switch to OTFG Norm-Conserving (NCP / NCP19) for SOC MAE, or use Ultrasoft strictly for Stage 1 non-SOC geometry relaxation."
       });
     } else if (st.spinOrbitCoupling) {
-      passes.push(`SOC + ${getDefaultPotTag(st.flavor, "ncp")} (Fully Relativistic Dirac)`);
+      passes.push(`SOC + ${getDefaultPotTag(st.flavor, "ncp")} (Dirac)`);
     } else {
       warnings.push("Spin–Orbit Coupling is OFF — collinear calculations cannot produce magnetocrystalline anisotropy energy (MAE). Enable SOC + OTFG NCP for MAE.");
     }
 
     // 2. P1 Symmetry Removal
-    passes.push("P1 k-Mesh Preserved (No Symmetry Reduction)");
+    passes.push("P1 k-Mesh (No Symm.)");
 
     // 3. Magnetic Atoms Present
     const magAtoms = (st.atoms || []).filter(a => Math.abs(Number(a.spin0) || 0) > 1e-6);
     if (!magAtoms.length) {
       warnings.push("All atoms currently have initial spin S₀ = 0. Assign a non-zero initial magnetic moment (e.g. Fe: 3.0, Cr: 3.0, Mo: 2.0) to at least one magnetic species.");
     } else {
-      passes.push(`${magAtoms.length} Magnetic Site${magAtoms.length > 1 ? "s" : ""} (Rotated SPIN Vector)`);
+      passes.push(`${magAtoms.length} Mag Site${magAtoms.length > 1 ? "s" : ""} (SPIN Vec)`);
     }
 
     // 4. Cutoff Adequacy
@@ -484,7 +484,7 @@
     if (Number(st.cutoffEv) < recCut.ev - 50) {
       warnings.push(`Cutoff ${st.cutoffEv} eV is below recommended ${recCut.ev} eV (${recCut.reason}) for μeV–meV MAE stability.`);
     } else {
-      passes.push(`Cutoff ${st.cutoffEv} eV (≥ ${recCut.ev} eV rec.)`);
+      passes.push(`Cutoff ${st.cutoffEv} eV`);
     }
 
     // 5. SCF Energy Tolerance
@@ -492,17 +492,17 @@
     if (Number.isFinite(tolVal) && tolVal > 1.01e-8) {
       warnings.push(`elec_energy_tol (${st.elecEnergyTol} eV) may be too loose for sub-meV MAE. Use 1e-9 or 1e-10 eV.`);
     } else {
-      passes.push(`SCF Tol ${st.elecEnergyTol} eV`);
+      passes.push(`Tol ${st.elecEnergyTol} eV`);
     }
 
     // 6. Dipole Correction & Electric Field Sync
     const anyEfield = cList.some(c => Math.abs(c.efield) > 1e-9);
     if (anyEfield) {
-      passes.push("E-Field + Self-Consistent Dipole Synced");
+      passes.push("E-Field + Dipole Sync");
     } else if (g.is2DSlab && !st.dipoleCorrection) {
       warnings.push(`2D vacuum slab (${g.vacuumAng.toFixed(1)} Å) detected — enabling self-consistent dipole correction is recommended for Janus/asymmetric slabs.`);
     } else if (g.is2DSlab && st.dipoleCorrection) {
-      passes.push(`2D Slab (${g.vacuumAng.toFixed(1)} Å vac) · Nc=${st.kGrid[2]} · Dipole ON`);
+      passes.push(`2D Slab (${g.vacuumAng.toFixed(1)} Å) · Nc=${st.kGrid[2]} · Dipole`);
     }
 
     // 7. 2D Slab k_z Check
@@ -1455,15 +1455,15 @@
             <div class="mae-jg-field">
               <label class="castep-field-lbl" for="mae-jg-flavor">1. CASTEP Distribution / Version Target</label>
               <select id="mae-jg-flavor" class="castep-input" onchange="MAE_JOBGEN.setFlavor(this.value)">
-                <option value="ms" ${JG_STATE.flavor === "ms" ? "selected" : ""}>BIOVIA Materials Studio CASTEP (2020–2026) · NCP / RunCASTEP.sh</option>
-                <option value="academic" ${JG_STATE.flavor === "academic" ? "selected" : ""}>Academic CASTEP (22.x–26.x) · NCP19 / C19 / castep.mpi SLURM</option>
+                <option value="ms" ${JG_STATE.flavor === "ms" ? "selected" : ""}>BIOVIA Materials Studio (2020–2026) · NCP / RunCASTEP</option>
+                <option value="academic" ${JG_STATE.flavor === "academic" ? "selected" : ""}>Academic CASTEP (22.x–26.x) · NCP19 / castep.mpi</option>
               </select>
             </div>
             <div class="mae-jg-field">
-              <label class="castep-field-lbl" for="mae-jg-ppfamily">2. Pseudopotential Family (Strict SOC Guardrail)</label>
+              <label class="castep-field-lbl" for="mae-jg-ppfamily">2. Pseudopotential Family (SOC Guardrail)</label>
               <select id="mae-jg-ppfamily" class="castep-input ${lint.socUspConflict ? "is-error" : ""}" onchange="MAE_JOBGEN.setPpFamily(this.value)">
-                <option value="ncp" ${JG_STATE.ppFamily === "ncp" ? "selected" : ""}>OTFG Norm-Conserving — Fully Relativistic (${JG_STATE.flavor === "academic" ? "NCP19" : "NCP"}) [Mandatory for SOC]</option>
-                <option value="usp" ${JG_STATE.ppFamily === "usp" ? "selected" : ""}>OTFG Ultrasoft (${JG_STATE.flavor === "academic" ? "C19" : "USP"}) [Non-SOC Pre-Relax / Collinear Only]</option>
+                <option value="ncp" ${JG_STATE.ppFamily === "ncp" ? "selected" : ""}>OTFG Norm-Conserving (${JG_STATE.flavor === "academic" ? "NCP19" : "NCP"}) — Fully Relativistic SOC</option>
+                <option value="usp" ${JG_STATE.ppFamily === "usp" ? "selected" : ""}>OTFG Ultrasoft (${JG_STATE.flavor === "academic" ? "C19" : "USP"}) — Non-SOC Pre-Relax Only</option>
               </select>
             </div>
             <div class="mae-jg-field mae-jg-field-seed">
@@ -1507,37 +1507,39 @@
           <div id="mae-jg-linter-host">${buildLinterHtml(lint)}</div>
         </div>
 
-        <!-- 2-Column Configuration Workbench -->
+        <!-- Balanced 2-Column Configuration Workbench (Equal Height Cards) -->
         <div class="mae-jg-config-grid">
-          <!-- LEFT COLUMN: Structure, Species POT/Spin & Sweep Matrix -->
-          <div class="mae-jg-col">
-            <!-- Card A: Crystal Structure & Initial Spin / Species POT -->
-            <div class="card mae-jg-card">
+          <!-- LEFT: Crystal Structure & Initial Spin / Species POT -->
+          <div class="card mae-jg-card">
               <div class="mae-jg-card-hd">
                 <span>🧱 Crystal Structure, Initial Spin S<sub>0</sub> &amp; %BLOCK SPECIES_POT</span>
                 <span class="badge badge-blue">${_esc(geo.formula)} · ${JG_STATE.atoms.length} atoms · ${geo.is2DSlab ? `2D (${geo.vacuumAng.toFixed(1)} Å vac)` : "3D Bulk"}</span>
               </div>
 
               <div class="mae-jg-struct-bar">
-                <select id="mae-jg-template-sel" class="castep-input mae-jg-sm-sel" style="flex:1 1 180px;"
-                  onchange="if(this.value) { MAE_JOBGEN.loadBuiltinTemplate(this.value); this.value=''; }">
-                  <option value="">✨ Load Magnetic Template...</option>
-                  ${Object.values(BUILTIN_STRUCTURES).map(t => `<option value="${t.id}">${_esc(t.label)}</option>`).join("")}
-                </select>
-                ${libStructs.length ? `
-                  <select class="castep-input mae-jg-sm-sel" style="flex:1 1 140px;"
-                    onchange="if(this.value!=='') { MAE_JOBGEN.importFromLibraryStruct(this.value); this.value=''; }">
-                    <option value="">📚 Crystal Library (${libStructs.length})</option>
-                    ${libOpts}
+                <div class="mae-jg-struct-selects">
+                  <select id="mae-jg-template-sel" class="castep-input mae-jg-sm-sel"
+                    onchange="if(this.value) { MAE_JOBGEN.loadBuiltinTemplate(this.value); this.value=''; }">
+                    <option value="">✨ Template...</option>
+                    ${Object.values(BUILTIN_STRUCTURES).map(t => `<option value="${t.id}">${_esc(t.label)}</option>`).join("")}
                   </select>
-                ` : ""}
-                <button type="button" class="btn btn-outline btn-xs" onclick="MAE_JOBGEN.importFromActiveMaeCase()" title="Pull crystal from Active MAE Case">🧲 Active MAE</button>
-                <button type="button" class="btn btn-outline btn-xs" onclick="MAE_JOBGEN.importFromCastAn()" title="Pull crystal from CastAn">🔬 CastAn</button>
-                <label class="btn btn-outline btn-xs" style="cursor:pointer; margin:0;" title="Upload .cell, .cif, .xsd, .castep or POSCAR">
-                  📂 Upload
-                  <input type="file" id="mae-jg-struct-file" accept=".cell,.cif,.xsd,.castep,.vasp,.poscar,POSCAR" style="display:none;"
-                    onchange="MAE_JOBGEN.handleStructureFileUpload(event)" />
-                </label>
+                  ${libStructs.length ? `
+                    <select class="castep-input mae-jg-sm-sel"
+                      onchange="if(this.value!=='') { MAE_JOBGEN.importFromLibraryStruct(this.value); this.value=''; }">
+                      <option value="">📚 Library (${libStructs.length})</option>
+                      ${libOpts}
+                    </select>
+                  ` : ""}
+                </div>
+                <div class="mae-jg-struct-btns">
+                  <button type="button" class="btn btn-outline btn-xs" onclick="MAE_JOBGEN.importFromActiveMaeCase()" title="Pull crystal from Active MAE Case">🧲 Active MAE</button>
+                  <button type="button" class="btn btn-outline btn-xs" onclick="MAE_JOBGEN.importFromCastAn()" title="Pull crystal from CastAn">🔬 CastAn</button>
+                  <label class="btn btn-outline btn-xs" style="cursor:pointer; margin:0;" title="Upload .cell, .cif, .xsd, .castep or POSCAR">
+                    📂 Upload
+                    <input type="file" id="mae-jg-struct-file" accept=".cell,.cif,.xsd,.castep,.vasp,.poscar,POSCAR" style="display:none;"
+                      onchange="MAE_JOBGEN.handleStructureFileUpload(event)" />
+                  </label>
+                </div>
               </div>
               <div class="mae-jg-struct-meta">
                 Source: <strong>${_esc(JG_STATE.structSourceLabel)}</strong> · a = ${geo.aLen.toFixed(3)} Å, b = ${geo.bLen.toFixed(3)} Å, c = ${geo.cLen.toFixed(3)} Å · A<sub>ab</sub> = ${geo.areaAb.toFixed(2)} Å²
@@ -1547,10 +1549,10 @@
                 <table class="data-table pd-data-table mae-jg-table">
                   <thead>
                     <tr>
-                      <th style="width:76px;">Species</th>
-                      <th style="width:76px;">Spin S<sub>0</sub> (μ<sub>B</sub>)</th>
-                      <th style="width:68px;">Auto Tag</th>
-                      <th>Custom OTFG String / <code>.recpot</code> Override <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.resetPotOverrides()" title="Clear all custom overrides">↺ Reset</button></th>
+                      <th style="width:72px;">Species</th>
+                      <th style="width:72px;">Spin S<sub>0</sub> (μ<sub>B</sub>)</th>
+                      <th style="width:62px;">Tag</th>
+                      <th>Custom OTFG / <code>.recpot</code> <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.resetPotOverrides()" title="Clear all custom overrides">↺ Reset</button></th>
                     </tr>
                   </thead>
                   <tbody>${speciesRowsHtml}</tbody>
@@ -1566,141 +1568,16 @@
                   </table>
                 </div>
               </details>
-            </div>
-
-            <!-- Card B: Angle Presets & Multi-Condition Sweep Matrix -->
-            <div class="card mae-jg-card">
-              <div class="mae-jg-card-hd">
-                <span>🧭 Angle Presets, Multi-Field (E<sub>z</sub>) &amp; Doping Matrix</span>
-                <span class="badge badge-amber">${angles.length} angle${angles.length === 1 ? "" : "s"} × ${conds.length} cond = ${nSocJobs} jobs</span>
-              </div>
-
-              <div class="mae-jg-preset-pills" role="group" aria-label="Angle Sweep Presets">
-                ${[
-                  ["2axis", "2-Axis ([001],[100])"],
-                  ["3axis", "3-Axis (x,y,z)"],
-                  ["polar", "Polar θ (0°–180°)"],
-                  ["azimuthal", "Azimuthal φ (0°–360°)"],
-                  ["polar_azim", "Polar + Azim"],
-                  ["grid2d", "Full 2D (θ, φ)"]
-                ].map(([k, lbl]) => `
-                  <button type="button" class="mae-jg-pill-btn ${JG_STATE.anglePreset === k ? "active" : ""}"
-                    data-angle-preset="${k}" onclick="MAE_JOBGEN.updateField('anglePreset', '${k}')">${lbl}</button>
-                `).join("")}
-              </div>
-
-              ${(JG_STATE.anglePreset === "polar" || JG_STATE.anglePreset === "polar_azim") ? `
-                <div class="mae-jg-row-2">
-                  <div class="mae-jg-field">
-                    <label class="castep-field-lbl">Polar Step Δθ (°)</label>
-                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('polarStep', Number(this.value))">
-                      ${[10, 15, 30, 45, 90].map(s => `<option value="${s}" ${JG_STATE.polarStep === s ? "selected" : ""}>${s}° (${Math.round(180 / s) + 1} pts: 0°→180°)</option>`).join("")}
-                    </select>
-                  </div>
-                  <div class="mae-jg-field">
-                    <label class="castep-field-lbl">Polar Sweep Plane (Fixed φ)</label>
-                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('polarFixedPhi', Number(this.value))">
-                      <option value="0" ${JG_STATE.polarFixedPhi === 0 ? "selected" : ""}>φ = 0° (x–z plane)</option>
-                      <option value="90" ${JG_STATE.polarFixedPhi === 90 ? "selected" : ""}>φ = 90° (y–z plane)</option>
-                      <option value="30" ${JG_STATE.polarFixedPhi === 30 ? "selected" : ""}>φ = 30°</option>
-                      <option value="45" ${JG_STATE.polarFixedPhi === 45 ? "selected" : ""}>φ = 45°</option>
-                    </select>
-                  </div>
-                </div>
-              ` : ""}
-
-              ${(JG_STATE.anglePreset === "azimuthal" || JG_STATE.anglePreset === "polar_azim") ? `
-                <div class="mae-jg-row-2">
-                  <div class="mae-jg-field">
-                    <label class="castep-field-lbl">Azimuthal Step Δφ (° at θ = 90°)</label>
-                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('azimStep', Number(this.value))">
-                      ${[15, 30, 45, 60].map(s => `<option value="${s}" ${JG_STATE.azimStep === s ? "selected" : ""}>${s}° (${Math.round(360 / s)} pts around x–y)</option>`).join("")}
-                    </select>
-                  </div>
-                  <div class="mae-jg-field" style="justify-content:flex-end;">
-                    <label class="castep-chk-lbl" style="margin-top:16px;">
-                      <input type="checkbox" ${JG_STATE.azimInclude360 ? "checked" : ""}
-                        onchange="MAE_JOBGEN.updateField('azimInclude360', this.checked)" />
-                      Include closing φ = 360° point
-                    </label>
-                  </div>
-                </div>
-              ` : ""}
-
-              ${JG_STATE.anglePreset === "grid2d" ? `
-                <div class="mae-jg-row-2">
-                  <div class="mae-jg-field">
-                    <label class="castep-field-lbl">2D Grid Δθ (°)</label>
-                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('gridThetaStep', Number(this.value))">
-                      ${[15, 30, 45, 60].map(s => `<option value="${s}" ${JG_STATE.gridThetaStep === s ? "selected" : ""}>${s}°</option>`).join("")}
-                    </select>
-                  </div>
-                  <div class="mae-jg-field">
-                    <label class="castep-field-lbl">2D Grid Δφ (°)</label>
-                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('gridPhiStep', Number(this.value))">
-                      ${[15, 30, 45, 60].map(s => `<option value="${s}" ${JG_STATE.gridPhiStep === s ? "selected" : ""}>${s}°</option>`).join("")}
-                    </select>
-                  </div>
-                </div>
-              ` : ""}
-
-              <div class="mae-jg-row-2" style="margin-top:6px;">
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl" for="mae-jg-efields">
-                    Electric Field E<sub>z</sub> Sweep (V/Å)
-                    <span class="mae-jg-quick-links">
-                      <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('efieldListStr', '0.0')">0</button>
-                      <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('efieldListStr', '-0.5, 0.0, +0.5')">±0.5</button>
-                      <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('efieldListStr', '-1.0, 0.0, +1.0')">±1.0</button>
-                      <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('efieldListStr', '-1.0, -0.5, 0.0, +0.5, +1.0')">5-pt</button>
-                    </span>
-                  </label>
-                  <input type="text" id="mae-jg-efields" class="castep-input mae-jg-mono"
-                    value="${_esc(JG_STATE.efieldListStr)}" placeholder="e.g. -1.0, 0.0, +1.0"
-                    onchange="MAE_JOBGEN.updateField('efieldListStr', this.value)" />
-                </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl" for="mae-jg-efunit">EXTERNAL_EFIELD Unit</label>
-                  <select id="mae-jg-efunit" class="castep-input" onchange="MAE_JOBGEN.updateField('efieldUnit', this.value)">
-                    <option value="eV/ang/e" ${JG_STATE.efieldUnit === "eV/ang/e" ? "selected" : ""}>eV/ang/e (CASTEP Standard)</option>
-                    <option value="V/ang" ${JG_STATE.efieldUnit === "V/ang" ? "selected" : ""}>V/ang (Equivalent)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="mae-jg-row-2" style="margin-top:6px;">
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl" for="mae-jg-doping-mode">Carrier Doping Mode (+ = hole, − = e⁻)</label>
-                  <select id="mae-jg-doping-mode" class="castep-input" onchange="MAE_JOBGEN.updateField('dopingMode', this.value)">
-                    <option value="e_fu" ${JG_STATE.dopingMode === "e_fu" ? "selected" : ""}>Direct e / f.u. (Z = ${JG_STATE.zFu})</option>
-                    <option value="n2d" ${JG_STATE.dopingMode === "n2d" ? "selected" : ""}>2D Areal Density (10¹³ cm⁻²)</option>
-                  </select>
-                </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl" for="mae-jg-dopings">
-                    Doping Values
-                    <span class="mae-jg-quick-links">
-                      <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('dopingListStr', '0.0')">0</button>
-                      <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('dopingListStr', '-0.2, 0.0, +0.2')">±0.2</button>
-                    </span>
-                  </label>
-                  <input type="text" id="mae-jg-dopings" class="castep-input mae-jg-mono"
-                    value="${_esc(JG_STATE.dopingListStr)}" placeholder="e.g. 0.0 or -0.1, 0.0, +0.1"
-                    onchange="MAE_JOBGEN.updateField('dopingListStr', this.value)" />
-                </div>
-              </div>
-            </div>
           </div>
 
-          <!-- RIGHT COLUMN: .param & .cell Precision Controls -->
-          <div class="mae-jg-col">
-            <div class="card mae-jg-card">
+          <!-- RIGHT: .param & .cell Precision Controls -->
+          <div class="card mae-jg-card">
               <div class="mae-jg-card-hd">
                 <span>⚡ High-Precision CASTEP .param &amp; k-Grid Settings</span>
                 <span class="mae-jg-muted">Target: μeV–meV MAE</span>
               </div>
 
-              <div class="mae-jg-row-4">
+              <div class="mae-jg-row-3">
                 <div class="mae-jg-field">
                   <label class="castep-field-lbl" for="mae-jg-xc">XC Functional</label>
                   <select id="mae-jg-xc" class="castep-input" onchange="MAE_JOBGEN.updateField('xcFunctional', this.value)">
@@ -1719,16 +1596,9 @@
                   <input type="number" id="mae-jg-maxscf" class="castep-input mae-jg-mono" min="40" max="1000" step="20"
                     value="${JG_STATE.maxScfCycles}" onchange="MAE_JOBGEN.updateField('maxScfCycles', parseInt(this.value, 10) || 200)" />
                 </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl" for="mae-jg-metals">metals_method</label>
-                  <select id="mae-jg-metals" class="castep-input" ${JG_STATE.fixOccupancy ? "disabled" : ""} onchange="MAE_JOBGEN.updateField('metalsMethod', this.value)">
-                    <option value="dm" ${JG_STATE.metalsMethod === "dm" ? "selected" : ""}>dm (Density Mixing)</option>
-                    <option value="edft" ${JG_STATE.metalsMethod === "edft" ? "selected" : ""}>edft (Ensemble DFT)</option>
-                  </select>
-                </div>
               </div>
 
-              <div class="mae-jg-row-2" style="margin-top:6px;">
+              <div class="mae-jg-row-2" style="margin-top:8px;">
                 <div class="mae-jg-field">
                   <label class="castep-field-lbl">SCF Energy Tolerance (<code>elec_energy_tol</code>)</label>
                   <div class="mae-jg-seg-row">
@@ -1743,7 +1613,7 @@
                   </div>
                 </div>
                 <div class="mae-jg-field">
-                  <label class="castep-field-lbl" title="0 = free spin relaxation; 10 = fix spin for first 10 SCF cycles to lock target axis then release; -1 = fully constrained (check canting in MAE Studio)">
+                  <label class="castep-field-lbl" title="0 = free spin relaxation; 10 = fix spin for first 10 SCF cycles to lock target axis then release; -1 = fully constrained">
                     Spin Fix (<code>spin_fix</code>)
                   </label>
                   <div class="mae-jg-seg-row">
@@ -1755,13 +1625,35 @@
                       <button type="button" class="mae-jg-seg-btn ${Number(JG_STATE.spinFix) === val ? "active" : ""}"
                         onclick="MAE_JOBGEN.updateField('spinFix', ${val})">${lbl}</button>
                     `).join("")}
-                    <input type="number" class="castep-input-sm mae-jg-num" style="width:48px;" value="${JG_STATE.spinFix}" min="-1" max="100"
+                    <input type="number" class="castep-input-sm mae-jg-num" style="width:44px !important;" value="${JG_STATE.spinFix}" min="-1" max="100"
                       onchange="MAE_JOBGEN.updateField('spinFix', parseInt(this.value, 10) || 0)" />
                   </div>
                 </div>
               </div>
 
-              <div class="mae-jg-row-4" style="margin-top:6px;">
+              <div class="mae-jg-row-3" style="margin-top:8px;">
+                <div class="mae-jg-field">
+                  <label class="castep-field-lbl" for="mae-jg-metals">metals_method</label>
+                  <select id="mae-jg-metals" class="castep-input" ${JG_STATE.fixOccupancy ? "disabled" : ""} onchange="MAE_JOBGEN.updateField('metalsMethod', this.value)">
+                    <option value="dm" ${JG_STATE.metalsMethod === "dm" ? "selected" : ""}>dm (Density Mix)</option>
+                    <option value="edft" ${JG_STATE.metalsMethod === "edft" ? "selected" : ""}>edft (Ensemble)</option>
+                  </select>
+                </div>
+                <div class="mae-jg-field">
+                  <label class="castep-field-lbl">Smearing Scheme</label>
+                  <select class="castep-input" ${JG_STATE.fixOccupancy ? "disabled" : ""} onchange="MAE_JOBGEN.updateField('smearingScheme', this.value)">
+                    ${["gaussian", "fermi-dirac", "methfessel-paxton", "cold"].map(s => `<option value="${s}" ${JG_STATE.smearingScheme === s ? "selected" : ""}>${s}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="mae-jg-field">
+                  <label class="castep-field-lbl">Smearing Width (eV)</label>
+                  <input type="number" class="castep-input mae-jg-mono" min="0.005" max="0.2" step="0.01"
+                    value="${JG_STATE.smearingWidth}" ${JG_STATE.fixOccupancy ? "disabled" : ""}
+                    onchange="MAE_JOBGEN.updateField('smearingWidth', Math.max(0.005, Number(this.value) || 0.05))" />
+                </div>
+              </div>
+
+              <div class="mae-jg-row-3" style="margin-top:8px;">
                 <div class="mae-jg-field">
                   <label class="castep-field-lbl">grid_scale</label>
                   <select class="castep-input" onchange="MAE_JOBGEN.updateField('gridScale', Number(this.value))">
@@ -1775,45 +1667,15 @@
                   </select>
                 </div>
                 <div class="mae-jg-field">
-                  <label class="castep-field-lbl">Smearing Scheme</label>
-                  <select class="castep-input" ${JG_STATE.fixOccupancy ? "disabled" : ""} onchange="MAE_JOBGEN.updateField('smearingScheme', this.value)">
-                    ${["gaussian", "fermi-dirac", "methfessel-paxton", "cold"].map(s => `<option value="${s}" ${JG_STATE.smearingScheme === s ? "selected" : ""}>${s}</option>`).join("")}
-                  </select>
-                </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl">Smearing (eV)</label>
-                  <input type="number" class="castep-input mae-jg-mono" min="0.005" max="0.2" step="0.01"
-                    value="${JG_STATE.smearingWidth}" ${JG_STATE.fixOccupancy ? "disabled" : ""}
-                    onchange="MAE_JOBGEN.updateField('smearingWidth', Math.max(0.005, Number(this.value) || 0.05))" />
-                </div>
-              </div>
-
-              <div class="mae-jg-row-4" style="margin-top:6px;">
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl">mix_charge_amp</label>
-                  <input type="number" class="castep-input mae-jg-mono" min="0.05" max="1.0" step="0.05"
-                    value="${JG_STATE.mixChargeAmp}" onchange="MAE_JOBGEN.updateField('mixChargeAmp', Number(this.value) || 0.5)" />
-                </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl">mix_spin_amp</label>
-                  <input type="number" class="castep-input mae-jg-mono" min="0.1" max="4.0" step="0.2"
-                    value="${JG_STATE.mixSpinAmp}" onchange="MAE_JOBGEN.updateField('mixSpinAmp', Number(this.value) || 2.0)" />
-                </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl">mix_history</label>
-                  <input type="number" class="castep-input mae-jg-mono" min="5" max="50" step="5"
-                    value="${JG_STATE.mixHistoryLength}" onchange="MAE_JOBGEN.updateField('mixHistoryLength', parseInt(this.value, 10) || 20)" />
-                </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl">Checkpoint</label>
+                  <label class="castep-field-lbl">write_checkpoint</label>
                   <select class="castep-input" onchange="MAE_JOBGEN.updateField('writeCheckpoint', this.value)">
                     ${["none", "minimal", "all"].map(w => `<option value="${w}" ${JG_STATE.writeCheckpoint === w ? "selected" : ""}>${w}</option>`).join("")}
                   </select>
                 </div>
               </div>
 
-              <!-- k-Point Grid (Gamma-centered P1) & Launcher Cores -->
-              <div class="mae-jg-row-2" style="margin-top:8px; padding-top:8px; border-top:1px dashed #e2e8f0;">
+              <!-- k-Point Grid (Gamma-centered P1) -->
+              <div class="mae-jg-row-2" style="margin-top:9px; padding-top:9px; border-top:1px dashed #e2e8f0;">
                 <div class="mae-jg-field">
                   <label class="castep-field-lbl">k-Point Grid (<code>kpoint_mp_grid</code> · ${geo.is2DSlab ? "2D N_c=1" : "3D"})</label>
                   <div class="mae-jg-triple">
@@ -1823,7 +1685,7 @@
                   </div>
                 </div>
                 <div class="mae-jg-field">
-                  <label class="castep-field-lbl">k-Offset (Gamma-centered <code>0.0 0.0 0.0</code>)</label>
+                  <label class="castep-field-lbl">k-Offset (Gamma <code>0.0 0.0 0.0</code>)</label>
                   <div class="mae-jg-triple">
                     <input type="number" class="castep-input mae-jg-mono" step="0.5" min="-0.5" max="0.5" value="${JG_STATE.kOffset[0]}" onchange="MAE_JOBGEN.updateKOffset(0, this.value)" />
                     <input type="number" class="castep-input mae-jg-mono" step="0.5" min="-0.5" max="0.5" value="${JG_STATE.kOffset[1]}" onchange="MAE_JOBGEN.updateKOffset(1, this.value)" />
@@ -1846,7 +1708,7 @@
                 <label class="castep-chk-lbl" title="Enable for wide-gap insulators (disables metallic smearing)">
                   <input type="checkbox" ${JG_STATE.fixOccupancy ? "checked" : ""}
                     onchange="MAE_JOBGEN.updateField('fixOccupancy', this.checked)" />
-                  <code>fix_occupancy</code> (Insulator)
+                  <code>fix_occupancy</code>
                 </label>
                 <label class="castep-chk-lbl" title="Needed for Mulliken vector spin & orbital post-analysis">
                   <input type="checkbox" ${JG_STATE.popnCalculate ? "checked" : ""}
@@ -1865,22 +1727,167 @@
                 </label>
               </div>
 
-              <div class="mae-jg-row-3" style="margin-top:8px; padding-top:8px; border-top:1px dashed #e2e8f0;">
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl">MPI Cores (-np)</label>
-                  <input type="number" class="castep-input mae-jg-mono" min="1" max="1024" value="${JG_STATE.mpiCores}"
-                    onchange="MAE_JOBGEN.updateField('mpiCores', parseInt(this.value, 10) || 32, { previewOnly: true })" />
+              <details class="mae-jg-details" style="margin-top:9px;">
+                <summary>🎛️ Advanced Pulay Mixing &amp; HPC Launcher (${JG_STATE.mpiCores} cores · mix ${JG_STATE.mixChargeAmp}/${JG_STATE.mixSpinAmp})</summary>
+                <div class="mae-jg-row-3" style="margin-top:8px;">
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">mix_charge_amp</label>
+                    <input type="number" class="castep-input mae-jg-mono" min="0.05" max="1.0" step="0.05"
+                      value="${JG_STATE.mixChargeAmp}" onchange="MAE_JOBGEN.updateField('mixChargeAmp', Number(this.value) || 0.5)" />
+                  </div>
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">mix_spin_amp</label>
+                    <input type="number" class="castep-input mae-jg-mono" min="0.1" max="4.0" step="0.2"
+                      value="${JG_STATE.mixSpinAmp}" onchange="MAE_JOBGEN.updateField('mixSpinAmp', Number(this.value) || 2.0)" />
+                  </div>
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">mix_history_length</label>
+                    <input type="number" class="castep-input mae-jg-mono" min="5" max="50" step="5"
+                      value="${JG_STATE.mixHistoryLength}" onchange="MAE_JOBGEN.updateField('mixHistoryLength', parseInt(this.value, 10) || 20)" />
+                  </div>
                 </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl">SLURM Partition</label>
-                  <input type="text" class="castep-input mae-jg-mono" value="${_esc(JG_STATE.slurmPartition)}" ${JG_STATE.flavor !== "academic" ? "disabled" : ""}
-                    oninput="MAE_JOBGEN.updateField('slurmPartition', this.value, { previewOnly: true })" />
+                <div class="mae-jg-row-3" style="margin-top:7px;">
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">MPI Cores (-np)</label>
+                    <input type="number" class="castep-input mae-jg-mono" min="1" max="1024" value="${JG_STATE.mpiCores}"
+                      onchange="MAE_JOBGEN.updateField('mpiCores', parseInt(this.value, 10) || 32, { previewOnly: true })" />
+                  </div>
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">SLURM Partition</label>
+                    <input type="text" class="castep-input mae-jg-mono" value="${_esc(JG_STATE.slurmPartition)}" ${JG_STATE.flavor !== "academic" ? "disabled" : ""}
+                      oninput="MAE_JOBGEN.updateField('slurmPartition', this.value, { previewOnly: true })" />
+                  </div>
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">SLURM Walltime</label>
+                    <input type="text" class="castep-input mae-jg-mono" value="${_esc(JG_STATE.slurmTime)}" ${JG_STATE.flavor !== "academic" ? "disabled" : ""}
+                      oninput="MAE_JOBGEN.updateField('slurmTime', this.value, { previewOnly: true })" />
+                  </div>
                 </div>
-                <div class="mae-jg-field">
-                  <label class="castep-field-lbl">SLURM Walltime</label>
-                  <input type="text" class="castep-input mae-jg-mono" value="${_esc(JG_STATE.slurmTime)}" ${JG_STATE.flavor !== "academic" ? "disabled" : ""}
-                    oninput="MAE_JOBGEN.updateField('slurmTime', this.value, { previewOnly: true })" />
+              </details>
+          </div>
+        </div>
+
+        <!-- Full-Width Sweep Matrix Card (Angle Presets + Multi-Field + Doping) -->
+        <div class="card mae-jg-card">
+          <div class="mae-jg-card-hd">
+            <span>🧭 Spin Orientation Sweep, Multi-Field (E<sub>z</sub>) &amp; Doping Batch Matrix</span>
+            <span class="badge badge-amber">${angles.length} angle${angles.length === 1 ? "" : "s"} × ${conds.length} cond = ${nSocJobs} SOC job${nSocJobs === 1 ? "" : "s"}</span>
+          </div>
+
+          <div class="mae-jg-preset-pills" role="group" aria-label="Angle Sweep Presets">
+            ${[
+              ["2axis", "2-Axis ([001], [100])"],
+              ["3axis", "3-Axis ([001], [100], [010])"],
+              ["polar", "Polar θ (0°–180°)"],
+              ["azimuthal", "Azimuthal φ (0°–360°)"],
+              ["polar_azim", "Polar + Azimuthal"],
+              ["grid2d", "Full 2D (θ, φ) Grid"]
+            ].map(([k, lbl]) => `
+              <button type="button" class="mae-jg-pill-btn ${JG_STATE.anglePreset === k ? "active" : ""}"
+                data-angle-preset="${k}" onclick="MAE_JOBGEN.updateField('anglePreset', '${k}')">${lbl}</button>
+            `).join("")}
+          </div>
+
+          <div class="mae-jg-sweep-grid">
+            <div class="mae-jg-sweep-sub">
+              ${(JG_STATE.anglePreset === "polar" || JG_STATE.anglePreset === "polar_azim") ? `
+                <div class="mae-jg-row-2">
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">Polar Step Δθ (°)</label>
+                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('polarStep', Number(this.value))">
+                      ${[10, 15, 30, 45, 90].map(s => `<option value="${s}" ${JG_STATE.polarStep === s ? "selected" : ""}>${s}° (${Math.round(180 / s) + 1} pts: 0°→180°)</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">Polar Plane (Fixed φ)</label>
+                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('polarFixedPhi', Number(this.value))">
+                      <option value="0" ${JG_STATE.polarFixedPhi === 0 ? "selected" : ""}>φ = 0° (x–z plane)</option>
+                      <option value="90" ${JG_STATE.polarFixedPhi === 90 ? "selected" : ""}>φ = 90° (y–z plane)</option>
+                      <option value="30" ${JG_STATE.polarFixedPhi === 30 ? "selected" : ""}>φ = 30°</option>
+                      <option value="45" ${JG_STATE.polarFixedPhi === 45 ? "selected" : ""}>φ = 45°</option>
+                    </select>
+                  </div>
                 </div>
+              ` : ""}
+              ${(JG_STATE.anglePreset === "azimuthal" || JG_STATE.anglePreset === "polar_azim") ? `
+                <div class="mae-jg-row-2" style="${JG_STATE.anglePreset === "polar_azim" ? "margin-top:6px;" : ""}">
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">Azimuthal Step Δφ (° at θ = 90°)</label>
+                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('azimStep', Number(this.value))">
+                      ${[15, 30, 45, 60].map(s => `<option value="${s}" ${JG_STATE.azimStep === s ? "selected" : ""}>${s}° (${Math.round(360 / s)} pts around x–y)</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="mae-jg-field" style="justify-content:flex-end;">
+                    <label class="castep-chk-lbl" style="margin-bottom:6px;">
+                      <input type="checkbox" ${JG_STATE.azimInclude360 ? "checked" : ""}
+                        onchange="MAE_JOBGEN.updateField('azimInclude360', this.checked)" />
+                      Include closing φ = 360° point
+                    </label>
+                  </div>
+                </div>
+              ` : ""}
+              ${JG_STATE.anglePreset === "grid2d" ? `
+                <div class="mae-jg-row-2">
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">2D Grid Δθ (°)</label>
+                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('gridThetaStep', Number(this.value))">
+                      ${[15, 30, 45, 60].map(s => `<option value="${s}" ${JG_STATE.gridThetaStep === s ? "selected" : ""}>${s}°</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="mae-jg-field">
+                    <label class="castep-field-lbl">2D Grid Δφ (°)</label>
+                    <select class="castep-input" onchange="MAE_JOBGEN.updateField('gridPhiStep', Number(this.value))">
+                      ${[15, 30, 45, 60].map(s => `<option value="${s}" ${JG_STATE.gridPhiStep === s ? "selected" : ""}>${s}°</option>`).join("")}
+                    </select>
+                  </div>
+                </div>
+              ` : ""}
+              ${(JG_STATE.anglePreset === "2axis" || JG_STATE.anglePreset === "3axis") ? `
+                <div class="mae-jg-struct-meta" style="margin:0;">
+                  Selected axes: ${angles.map(a => `<code>${_esc(a.label)}</code>`).join(" · ")}
+                </div>
+              ` : ""}
+            </div>
+
+            <div class="mae-jg-row-4">
+              <div class="mae-jg-field">
+                <label class="castep-field-lbl mae-jg-lbl-split" for="mae-jg-efields">
+                  <span>E<sub>z</sub> (V/Å)</span>
+                  <span class="mae-jg-quick-links" style="margin:0;">
+                    <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('efieldListStr', '0.0')">0</button>
+                    <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('efieldListStr', '-0.5, 0.0, +0.5')">±0.5</button>
+                    <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('efieldListStr', '-1.0, 0.0, +1.0')">±1</button>
+                  </span>
+                </label>
+                <input type="text" id="mae-jg-efields" class="castep-input mae-jg-mono"
+                  value="${_esc(JG_STATE.efieldListStr)}" placeholder="-1.0, 0.0, +1.0"
+                  onchange="MAE_JOBGEN.updateField('efieldListStr', this.value)" />
+              </div>
+              <div class="mae-jg-field">
+                <label class="castep-field-lbl" for="mae-jg-efunit">E-Field Unit</label>
+                <select id="mae-jg-efunit" class="castep-input" onchange="MAE_JOBGEN.updateField('efieldUnit', this.value)">
+                  <option value="eV/ang/e" ${JG_STATE.efieldUnit === "eV/ang/e" ? "selected" : ""}>eV/ang/e</option>
+                  <option value="V/ang" ${JG_STATE.efieldUnit === "V/ang" ? "selected" : ""}>V/ang</option>
+                </select>
+              </div>
+              <div class="mae-jg-field">
+                <label class="castep-field-lbl" for="mae-jg-doping-mode">Doping Mode</label>
+                <select id="mae-jg-doping-mode" class="castep-input" onchange="MAE_JOBGEN.updateField('dopingMode', this.value)">
+                  <option value="e_fu" ${JG_STATE.dopingMode === "e_fu" ? "selected" : ""}>e / f.u. (Z=${JG_STATE.zFu})</option>
+                  <option value="n2d" ${JG_STATE.dopingMode === "n2d" ? "selected" : ""}>10¹³ cm⁻² (2D)</option>
+                </select>
+              </div>
+              <div class="mae-jg-field">
+                <label class="castep-field-lbl mae-jg-lbl-split" for="mae-jg-dopings">
+                  <span>Doping (+h / −e)</span>
+                  <span class="mae-jg-quick-links" style="margin:0;">
+                    <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('dopingListStr', '0.0')">0</button>
+                    <button type="button" class="mae-jg-link-btn" onclick="MAE_JOBGEN.updateField('dopingListStr', '-0.2, 0.0, +0.2')">±0.2</button>
+                  </span>
+                </label>
+                <input type="text" id="mae-jg-dopings" class="castep-input mae-jg-mono"
+                  value="${_esc(JG_STATE.dopingListStr)}" placeholder="0.0"
+                  onchange="MAE_JOBGEN.updateField('dopingListStr', this.value)" />
               </div>
             </div>
           </div>
